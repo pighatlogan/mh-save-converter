@@ -10,6 +10,7 @@ NuGet/
 project.lock.json
 project.fragment.lock.json
 artifacts/
+samples/
 
 # IDE / Editor
 .vs/

@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Text;
 using MhSaveConverter.Core;
 
 int passed = 0;
@@ -71,8 +72,693 @@ RunTest("Invalid header constants throw InvalidDataException", () =>
     Assert(threw, "Expected InvalidDataException on invalid magic/dummy.");
 });
 
+RunTest("PSU archive round-trip preserves metadata, icon, and encrypted MH1 payload", () =>
+{
+    byte[] plaintext = new byte[SaveCrypto.GetTotalBodyBytes(SaveVariant.Mh1)];
+    BinaryPrimitives.WriteUInt32LittleEndian(plaintext.AsSpan(0x20, 4), 99999);
+    byte[] encrypted = SaveCrypto.Encrypt(plaintext, SaveVariant.Mh1, key: 0x3A1F);
+
+    byte[] iconSys = "PS2D"u8.ToArray().Concat(new byte[960]).ToArray();
+    var ts = new Ps2Timestamp(12, 34, 15, 3, 12, 2026);
+    var container = new Ps2SaveContainer(
+        DirectoryName: "BASLUS-20896",
+        Files:
+        [
+            new Ps2SaveFile("icon.sys", iconSys, Created: ts, Modified: ts),
+            new Ps2SaveFile("BASLUS-20896MH", encrypted, Created: ts, Modified: ts)
+        ],
+        Created: ts,
+        Modified: ts);
+
+    byte[] psuBytes = PsuArchive.Write(container);
+    Assert(PsuArchive.IsPsuData(psuBytes), "Expected valid .psu header.");
+    Assert((psuBytes.Length - (3 + container.Files.Count) * Ps2DirEntry.SizeBytes) % PsuArchive.ClusterAlignmentBytes == 0,
+        "Expected 1024-byte cluster-aligned payloads in .psu archive.");
+
+    var loaded = SaveInputReader.LoadFromBytes(psuBytes, "BASLUS-20896.psu");
+    Assert(loaded.Format == SaveInputFormat.PsuArchive, "Expected PsuArchive format.");
+    Assert(loaded.ContainerName == "BASLUS-20896", "Expected container directory name.");
+    Assert(loaded.PayloadFileName == "BASLUS-20896MH", "Expected MH payload file name.");
+
+    var decrypted = SaveCrypto.Decrypt(loaded.EncryptedPayload, fileNameHint: loaded.PayloadFileName);
+    Assert(decrypted.Variant == SaveVariant.Mh1, "Expected MH1 variant.");
+    Assert(decrypted.ChecksumValid, "Expected valid checksum after PSU round-trip.");
+    Assert(decrypted.PlaintextBody.AsSpan().SequenceEqual(plaintext), "Plaintext mismatch after PSU round-trip.");
+});
+
+RunTest("PS2 memory card (non-ECC) extracts multi-cluster MH1 and MHG saves", () =>
+{
+    byte[] mh1Plain = new byte[SaveCrypto.GetTotalBodyBytes(SaveVariant.Mh1)];
+    mh1Plain[0x42] = 0xAB;
+    byte[] mh1Enc = SaveCrypto.Encrypt(mh1Plain, SaveVariant.Mh1, key: 0x1111);
+
+    byte[] mhgPlain = new byte[SaveCrypto.GetTotalBodyBytes(SaveVariant.Mhg)];
+    mhgPlain[0x84] = 0xCD;
+    byte[] mhgEnc = SaveCrypto.Encrypt(mhgPlain, SaveVariant.Mhg, key: 0x2222);
+
+    var mh1Save = new Ps2SaveContainer("BASLUS-20896", [
+        new Ps2SaveFile("icon.sys", "PS2D"u8.ToArray()),
+        new Ps2SaveFile("BASLUS-20896MH", mh1Enc)
+    ]);
+    var otherSave = new Ps2SaveContainer("BASCUS-97197", [
+        new Ps2SaveFile("icon.sys", "PS2D"u8.ToArray()),
+        new Ps2SaveFile("OTHERDATA", [1, 2, 3, 4, 5])
+    ]);
+    var mhgSave = new Ps2SaveContainer("BISLPM-65869", [
+        new Ps2SaveFile("icon.sys", "PS2D"u8.ToArray()),
+        new Ps2SaveFile("BISLPM-65869MHG", mhgEnc)
+    ]);
+
+    byte[] cardImage = BuildSyntheticPs2Card([otherSave, mh1Save, mhgSave], includeEcc: false);
+    Assert(Ps2MemoryCard.IsMemoryCardData(cardImage), "Expected valid PS2 memory card superblock.");
+
+    bool threwAmbiguous = false;
+    try
+    {
+        SaveInputReader.LoadFromBytes(cardImage, "Mcd001.ps2");
+    }
+    catch (InvalidDataException)
+    {
+        threwAmbiguous = true;
+    }
+
+    Assert(threwAmbiguous, "Expected ambiguity error when card contains both MH1 and MHG saves.");
+
+    var loadedMh1 = SaveInputReader.LoadFromBytes(cardImage, "Mcd001.ps2", variantHint: SaveVariant.Mh1);
+    Assert(loadedMh1.Format == SaveInputFormat.Ps2MemoryCard, "Expected Ps2MemoryCard format.");
+    Assert(loadedMh1.ContainerName == "BASLUS-20896", "Expected MH1 save directory.");
+    Assert(SaveCrypto.Decrypt(loadedMh1.EncryptedPayload).PlaintextBody.AsSpan().SequenceEqual(mh1Plain),
+        "MH1 plaintext mismatch from .ps2 card.");
+
+    var loadedMhg = SaveInputReader.LoadFromBytes(cardImage, "Mcd001.ps2", saveSelector: "BISLPM-65869");
+    Assert(loadedMhg.ContainerName == "BISLPM-65869", "Expected MHG save directory.");
+    Assert(SaveCrypto.Decrypt(loadedMhg.EncryptedPayload).PlaintextBody.AsSpan().SequenceEqual(mhgPlain),
+        "MHG plaintext mismatch from .ps2 card.");
+});
+
+RunTest("PS2 memory card (528-byte ECC pages) extracts save accurately", () =>
+{
+    byte[] mh1Plain = new byte[SaveCrypto.GetTotalBodyBytes(SaveVariant.Mh1)];
+    mh1Plain[0x1234] = 0xEF;
+    byte[] mh1Enc = SaveCrypto.Encrypt(mh1Plain, SaveVariant.Mh1, key: 0x55AA);
+
+    var mh1Save = new Ps2SaveContainer("BASLUS-20896", [
+        new Ps2SaveFile("icon.sys", "PS2D"u8.ToArray()),
+        new Ps2SaveFile("BASLUS-20896MH", mh1Enc)
+    ]);
+
+    byte[] eccCard = BuildSyntheticPs2Card([mh1Save], includeEcc: true);
+    var card = Ps2MemoryCard.Open(eccCard);
+    Assert(card.HasEcc, "Expected ECC flag to be true.");
+
+    var loaded = SaveInputReader.LoadFromBytes(eccCard, "McdEcc.ps2");
+    Assert(loaded.Format == SaveInputFormat.Ps2MemoryCard, "Expected Ps2MemoryCard format.");
+    var decrypted = SaveCrypto.Decrypt(loaded.EncryptedPayload);
+    Assert(decrypted.ChecksumValid, "Expected valid checksum from ECC .ps2 card.");
+    Assert(decrypted.PlaintextBody.AsSpan().SequenceEqual(mh1Plain), "Plaintext mismatch from ECC .ps2 card.");
+});
+
+RunTest("Directory loader supports both single save folder and PCSX2 folder memory card", () =>
+{
+    string tempRoot = Path.Combine(Path.GetTempPath(), $"mh_save_test_{Guid.NewGuid():N}");
+    try
+    {
+        string saveDir = Path.Combine(tempRoot, "BASLUS-20896");
+        string otherDir = Path.Combine(tempRoot, "OTHER-SAVE");
+        Directory.CreateDirectory(saveDir);
+        Directory.CreateDirectory(otherDir);
+
+        byte[] mh1Plain = new byte[SaveCrypto.GetTotalBodyBytes(SaveVariant.Mh1)];
+        mh1Plain[0x50] = 0x99;
+        byte[] mh1Enc = SaveCrypto.Encrypt(mh1Plain, SaveVariant.Mh1, key: 0x7777);
+
+        File.WriteAllBytes(Path.Combine(saveDir, "icon.sys"), "PS2D"u8.ToArray());
+        File.WriteAllBytes(Path.Combine(saveDir, "BASLUS-20896MH"), mh1Enc);
+        File.WriteAllBytes(Path.Combine(otherDir, "dummy.bin"), [9, 8, 7]);
+
+        var fromSaveFolder = SaveInputReader.Load(saveDir);
+        Assert(fromSaveFolder.Format == SaveInputFormat.Directory, "Expected Directory format for save folder.");
+        Assert(fromSaveFolder.ContainerName == "BASLUS-20896", "Expected save folder name.");
+        Assert(SaveCrypto.Decrypt(fromSaveFolder.EncryptedPayload).PlaintextBody.AsSpan().SequenceEqual(mh1Plain),
+            "Plaintext mismatch from direct save folder.");
+
+        var fromMemcardFolder = SaveInputReader.Load(tempRoot);
+        Assert(fromMemcardFolder.Format == SaveInputFormat.Directory, "Expected Directory format for folder memcard.");
+        Assert(fromMemcardFolder.ContainerName == "BASLUS-20896", "Expected discovered save folder name.");
+        Assert(SaveCrypto.Decrypt(fromMemcardFolder.EncryptedPayload).PlaintextBody.AsSpan().SequenceEqual(mh1Plain),
+            "Plaintext mismatch from folder memory card.");
+    }
+    finally
+    {
+        if (Directory.Exists(tempRoot))
+        {
+            Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+});
+
+RunTest("NA MH1 (0x8DBC words + 8-byte trailer) encrypt/decrypt round-trip and auto-detection", () =>
+{
+    byte[] plaintext = new byte[SaveCrypto.GetTotalBodyBytes(SaveVariant.Mh1Na)];
+    Encoding.ASCII.GetBytes("Melissa").CopyTo(plaintext.AsSpan(Mh1ToMhgConverter.CharacterNameOffset));
+    BinaryPrimitives.WriteUInt32LittleEndian(plaintext.AsSpan(Mh1ToMhgConverter.ZennyOffset, 4), 889814);
+    byte[] trailer = new byte[SaveCrypto.DefaultTrailerBytes];
+
+    byte[] encrypted = SaveCrypto.Encrypt(plaintext, SaveVariant.Mh1Na, key: 0x6817, trailer);
+    var decrypted = SaveCrypto.Decrypt(encrypted);
+
+    Assert(decrypted.Variant == SaveVariant.Mh1Na, "Expected Mh1Na variant without filename hint.");
+    Assert(decrypted.ChecksumValid, "Expected valid Mh1Na checksum.");
+    Assert(decrypted.TrailingBytes.Length == SaveCrypto.DefaultTrailerBytes, "Expected 8 trailing bytes.");
+    Assert(decrypted.PlaintextBody.AsSpan().SequenceEqual(plaintext), "Mh1Na plaintext mismatch.");
+});
+
+RunTest("Ps2MemoryCardWriter computes PS2 Hamming ECC and injects/overwrites saves cleanly", () =>
+{
+    byte[] zeroChunk = new byte[128];
+    byte[] ecc = new byte[3];
+    Ps2MemoryCardWriter.ComputeChunkEcc(zeroChunk, ecc);
+    Assert(ecc[0] == 0x77 && ecc[1] == 0x7F && ecc[2] == 0x7F, "Expected zero-chunk ECC 77 7F 7F.");
+
+    byte[] existingPayload = SaveCrypto.Encrypt(new byte[SaveCrypto.GetTotalBodyBytes(SaveVariant.Mh1Na)], SaveVariant.Mh1Na, 0x1111);
+    var existingSave = new Ps2SaveContainer("BASLUS-20896MH", [
+        new Ps2SaveFile("icon.sys", "PS2D"u8.ToArray()),
+        new Ps2SaveFile("BASLUS-20896MH", existingPayload)
+    ]);
+
+    byte[] card = BuildSyntheticPs2Card([existingSave], includeEcc: true);
+
+    byte[] mhgPlain = new byte[SaveCrypto.GetTotalBodyBytes(SaveVariant.Mhg)];
+    mhgPlain[0x10260] = (byte)'G';
+    byte[] mhgPayload = SaveCrypto.Encrypt(mhgPlain, SaveVariant.Mhg, 0x7900, new byte[8]);
+    var mhgSave = new Ps2SaveContainer("BISLPM-65869MHG", [
+        new Ps2SaveFile("icon.sys", "PS2D"u8.ToArray()),
+        new Ps2SaveFile("icon00.ico", new byte[1500]),
+        new Ps2SaveFile("BISLPM-65869MHG", mhgPayload)
+    ]);
+
+    byte[] updated = Ps2MemoryCardWriter.WriteSaveContainer(card, mhgSave, overwriteExisting: false);
+
+    bool threwDuplicate = false;
+    try
+    {
+        Ps2MemoryCardWriter.WriteSaveContainer(updated, mhgSave, overwriteExisting: false);
+    }
+    catch (InvalidOperationException)
+    {
+        threwDuplicate = true;
+    }
+    Assert(threwDuplicate, "Expected InvalidOperationException when overwriteExisting is false.");
+
+    var loadedMh1 = SaveInputReader.LoadFromBytes(updated, "updated.ps2", saveSelector: "BASLUS-20896MH");
+    Assert(loadedMh1.EncryptedPayload.AsSpan().SequenceEqual(existingPayload), "Existing save should remain intact.");
+
+    var loadedMhg = SaveInputReader.LoadFromBytes(updated, "updated.ps2", saveSelector: "BISLPM-65869MHG");
+    Assert(loadedMhg.EncryptedPayload.AsSpan().SequenceEqual(mhgPayload), "Injected MHG save mismatch.");
+    Assert(loadedMhg.Container is not null && loadedMhg.Container.Files.Count == 3, "Expected all 3 injected files.");
+
+    // Overwrite existing BISLPM-65869MHG with modified payload
+    mhgPlain[0x10260] = (byte)'H';
+    byte[] mhgPayload2 = SaveCrypto.Encrypt(mhgPlain, SaveVariant.Mhg, 0x7901, new byte[8]);
+    var mhgSave2 = mhgSave with
+    {
+        Files = [mhgSave.Files[0], mhgSave.Files[1], new Ps2SaveFile("BISLPM-65869MHG", mhgPayload2)]
+    };
+
+    byte[] overwritten = Ps2MemoryCardWriter.WriteSaveContainer(updated, mhgSave2, overwriteExisting: true);
+    var reloadedMhg = SaveInputReader.LoadFromBytes(overwritten, "updated.ps2", saveSelector: "BISLPM-65869MHG");
+    Assert(reloadedMhg.EncryptedPayload.AsSpan().SequenceEqual(mhgPayload2), "Overwritten MHG save mismatch.");
+});
+
+RunTest("Mh1ToMhgConverter converts NA MH1 save into valid MHG container and filters NA promo items", () =>
+{
+    byte[] naPlain = new byte[SaveCrypto.GetTotalBodyBytes(SaveVariant.Mh1Na)];
+    Encoding.ASCII.GetBytes("04072517501000").CopyTo(naPlain.AsSpan(Mh1ToMhgConverter.BuildTagOffset));
+    Encoding.ASCII.GetBytes("Melissa").CopyTo(naPlain.AsSpan(Mh1ToMhgConverter.CharacterNameOffset));
+    naPlain[Mh1ToMhgConverter.NameTerminatorMarkerOffset] = Mh1ToMhgConverter.ExpectedNameTerminatorMarker;
+    BinaryPrimitives.WriteUInt32LittleEndian(naPlain.AsSpan(Mh1ToMhgConverter.ZennyOffset, 4), 123456);
+    new EquipmentEntry(0x01, 0x06, 0x00EE, 0x0000).Write(naPlain.AsSpan(Mh1ToMhgConverter.EquipmentBoxOffset));
+    new EquipmentEntry(0x01, 0x00, 0x0019, 0x0000).Write(naPlain.AsSpan(Mh1ToMhgConverter.EquipmentBoxOffset + 6));
+    new EquipmentEntry(0x01, 0x03, 0x001D, 0x0000).Write(naPlain.AsSpan(Mh1ToMhgConverter.EquipmentBoxOffset + 12));
+    // Equipped box indices: Weapon=0, Legs=1, Head=0xFF, Chest=2, Arms=0xFF, Waist=0xFF
+    naPlain[Mh1ToMhgConverter.Mh1NaEquippedBoxIndicesOffset + 0] = 0x00;
+    naPlain[Mh1ToMhgConverter.Mh1NaEquippedBoxIndicesOffset + 1] = 0x01;
+    naPlain[Mh1ToMhgConverter.Mh1NaEquippedBoxIndicesOffset + 2] = 0xFF;
+    naPlain[Mh1ToMhgConverter.Mh1NaEquippedBoxIndicesOffset + 3] = 0x02;
+    naPlain[Mh1ToMhgConverter.Mh1NaEquippedBoxIndicesOffset + 4] = 0xFF;
+    naPlain[Mh1ToMhgConverter.Mh1NaEquippedBoxIndicesOffset + 5] = 0xFF;
+    new ItemEntry(0x0001, 10).Write(naPlain.AsSpan(Mh1ToMhgConverter.Mh1NaItemBoxOffset));
+    new ItemEntry(0x011A, 99).Write(naPlain.AsSpan(Mh1ToMhgConverter.Mh1NaItemBoxOffset + 4)); // NA-only promo item
+    BinaryPrimitives.WriteUInt32LittleEndian(naPlain.AsSpan(Mh1ToMhgConverter.Mh1NaPlaytimeSecondsOffset, 4), 10804);
+    new ItemEntry(0x008E, 99).Write(naPlain.AsSpan(Mh1ToMhgConverter.Mh1NaItemPouchOffset));
+    new ItemEntry(0x0000, 99).Write(naPlain.AsSpan(Mh1ToMhgConverter.Mh1NaItemPouchOffset + 4)); // Invalid zero-ID pouch entry
+    Encoding.ASCII.GetBytes("Greetings").CopyTo(naPlain.AsSpan(Mh1ToMhgConverter.Mh1NaShoutoutsOffset));
+
+    byte[] donorPlain = new byte[SaveCrypto.GetTotalBodyBytes(SaveVariant.Mhg)];
+    Encoding.ASCII.GetBytes("04112108391000").CopyTo(donorPlain.AsSpan(Mh1ToMhgConverter.BuildTagOffset));
+    donorPlain[Mh1ToMhgConverter.MhgPlaytimeFlagOffset] = 0x40;
+    donorPlain.AsSpan(Mh1ToMhgConverter.MhgPostBoxSentinelOffset, Mh1ToMhgConverter.MhgPostBoxSentinelLength).Fill(0xFF);
+    byte[] donorEnc = SaveCrypto.Encrypt(donorPlain, SaveVariant.Mhg, key: 0x7900, new byte[8]);
+
+    var donorContainer = new Ps2SaveContainer("BISLPM-65869MHG", [
+        new Ps2SaveFile("icon.sys", "PS2D"u8.ToArray()),
+        new Ps2SaveFile("icon00.ico", [1, 2, 3, 4]),
+        new Ps2SaveFile("BISLPM-65869MHG", donorEnc)
+    ]);
+
+    byte[] naEnc = SaveCrypto.Encrypt(naPlain, SaveVariant.Mh1Na, key: 0x6817, new byte[8]);
+    var sourceContainer = new Ps2SaveContainer("BASLUS-20896MH", [
+        new Ps2SaveFile("icon.sys", "PS2D"u8.ToArray()),
+        new Ps2SaveFile("BASLUS-20896MH", naEnc)
+    ]);
+
+    var result = Mh1ToMhgConverter.ConvertContainer(sourceContainer, donorContainer);
+    Assert(result.Report.SourceVariant == SaveVariant.Mh1Na, "Expected Mh1Na source variant.");
+    Assert(result.Report.TargetCharacterName == "Melissa", "Expected character name Melissa.");
+    Assert(result.Report.Zenny == 123456, "Expected Zenny 123456.");
+    Assert(result.Report.EquipmentEntriesWritten == 3, "Expected 3 equipment entries written.");
+    Assert(result.Report.ItemBoxEntriesRead == 2 && result.Report.ItemBoxEntriesWritten == 1 && result.Report.ItemBoxEntriesFiltered == 1,
+        "Expected 1 valid item written and 1 NA-only item filtered.");
+
+    var decMhg = SaveCrypto.Decrypt(result.MhgEncryptedPayload, SaveVariant.Mhg, "BISLPM-65869MHG");
+    Assert(decMhg.ChecksumValid, "Converted MHG save checksum should be valid.");
+    Assert(Encoding.ASCII.GetString(decMhg.PlaintextBody.AsSpan(Mh1ToMhgConverter.BuildTagOffset, 14)) == "04112108391000",
+        "Expected MHG donor build tag to be preserved.");
+    Assert(decMhg.PlaintextBody[Mh1ToMhgConverter.MhgPlaytimeFlagOffset] == 0x40,
+        "Expected MHG playtime/box flag 0x40 to be preserved.");
+    var eqWeapon = EquipmentEntry.Read(decMhg.PlaintextBody.AsSpan(Mh1ToMhgConverter.MhgEquippedWeaponOffset, 6));
+    Assert(eqWeapon.Id == 0x00EE && eqWeapon.Flags == 0x00, "Expected equipped weapon 0x00EE at 0x10ECC.");
+    Assert(decMhg.PlaintextBody[Mh1ToMhgConverter.MhgEquippedArmorIdsOffset + 0] == 0x19 &&
+           decMhg.PlaintextBody[Mh1ToMhgConverter.MhgEquippedArmorIdsOffset + 1] == 0x00 &&
+           decMhg.PlaintextBody[Mh1ToMhgConverter.MhgEquippedArmorIdsOffset + 2] == 0x1D,
+        "Expected equipped armor IDs at 0x10ED2.");
+    Assert(BinaryPrimitives.ReadUInt16LittleEndian(decMhg.PlaintextBody.AsSpan(Mh1ToMhgConverter.MhgEquippedBoxIndicesOffset, 2)) == 0 &&
+           BinaryPrimitives.ReadUInt16LittleEndian(decMhg.PlaintextBody.AsSpan(Mh1ToMhgConverter.MhgEquippedBoxIndicesOffset + 2, 2)) == 1 &&
+           BinaryPrimitives.ReadUInt16LittleEndian(decMhg.PlaintextBody.AsSpan(Mh1ToMhgConverter.MhgEquippedBoxIndicesOffset + 4, 2)) == 0xFFFF &&
+           BinaryPrimitives.ReadUInt16LittleEndian(decMhg.PlaintextBody.AsSpan(Mh1ToMhgConverter.MhgEquippedBoxIndicesOffset + 6, 2)) == 2,
+        "Expected equipped box slot indices at 0x10F56.");
+    var boxItem = ItemEntry.Read(decMhg.PlaintextBody.AsSpan(Mh1ToMhgConverter.DefaultMhgItemBoxOffset, 4));
+    Assert(boxItem.Id == 0x0001 && boxItem.Quantity == 10, "Expected Item Box entry at 0x109A4.");
+    Assert(BinaryPrimitives.ReadUInt32LittleEndian(decMhg.PlaintextBody.AsSpan(Mh1ToMhgConverter.MhgPlaytimeSecondsOffset, 4)) == 10804,
+        "Expected Playtime 10804s at 0x10E74.");
+    var pouch0 = ItemEntry.Read(decMhg.PlaintextBody.AsSpan(Mh1ToMhgConverter.MhgItemPouchOffset, 4));
+    var pouch1 = ItemEntry.Read(decMhg.PlaintextBody.AsSpan(Mh1ToMhgConverter.MhgItemPouchOffset + 4, 4));
+    Assert(pouch0.Id == 0x008E && pouch0.Quantity == 99 && pouch1.IsEmpty,
+        "Expected valid pouch item at 0x10E7C and filtered zero-ID entry at slot 1.");
+
+    byte[] psu = PsuArchive.Write(result.MhgContainer);
+    var reloaded = SaveInputReader.LoadFromBytes(psu, "BISLPM-65869MHG.psu");
+    Assert(reloaded.ContainerName == "BISLPM-65869MHG" && reloaded.Container?.Files.Count == 3,
+        "Expected complete MHG .psu container.");
+});
+
+RunTest("Mh1ToMhgConverter converts NA MH1 to JP MH1 (BISLPM-65495MH) and prioritizes equipped gear on overflow", () =>
+{
+    byte[] naPlain = new byte[SaveCrypto.GetTotalBodyBytes(SaveVariant.Mh1Na)];
+    Encoding.ASCII.GetBytes("Melissa").CopyTo(naPlain.AsSpan(Mh1ToMhgConverter.CharacterNameOffset));
+    naPlain[Mh1ToMhgConverter.NameTerminatorMarkerOffset] = Mh1ToMhgConverter.ExpectedNameTerminatorMarker;
+    BinaryPrimitives.WriteUInt32LittleEndian(naPlain.AsSpan(Mh1ToMhgConverter.ZennyOffset, 4), 50000);
+    BinaryPrimitives.WriteUInt32LittleEndian(naPlain.AsSpan(Mh1ToMhgConverter.Mh1NaPlaytimeSecondsOffset, 4), 7200);
+
+    // Populate 70 equipment entries (> 64 JP MH1 cap), with equipped weapon in slot 68 and chest in slot 69.
+    for (int i = 0; i < 70; i++)
+    {
+        byte type = i == 68 ? (byte)0x06 : i == 69 ? (byte)0x03 : (byte)0x04;
+        ushort id = (ushort)(i + 1);
+        new EquipmentEntry(0x01, type, id, 0x0000).Write(naPlain.AsSpan(Mh1ToMhgConverter.EquipmentBoxOffset + i * 6));
+    }
+
+    naPlain[Mh1ToMhgConverter.Mh1NaEquippedBoxIndicesOffset + 0] = 68;
+    naPlain[Mh1ToMhgConverter.Mh1NaEquippedBoxIndicesOffset + 1] = 0xFF;
+    naPlain[Mh1ToMhgConverter.Mh1NaEquippedBoxIndicesOffset + 2] = 0xFF;
+    naPlain[Mh1ToMhgConverter.Mh1NaEquippedBoxIndicesOffset + 3] = 69;
+    naPlain[Mh1ToMhgConverter.Mh1NaEquippedBoxIndicesOffset + 4] = 0xFF;
+    naPlain[Mh1ToMhgConverter.Mh1NaEquippedBoxIndicesOffset + 5] = 0xFF;
+
+    // Populate 105 items (> 100 JP MH1 cap).
+    for (int i = 0; i < 105; i++)
+    {
+        new ItemEntry((ushort)(i + 1), 2).Write(naPlain.AsSpan(Mh1ToMhgConverter.Mh1NaItemBoxOffset + i * 4));
+    }
+
+    new ItemEntry(0x0005, 3).Write(naPlain.AsSpan(Mh1ToMhgConverter.Mh1NaItemPouchOffset));
+    Encoding.ASCII.GetBytes("Hello").CopyTo(naPlain.AsSpan(Mh1ToMhgConverter.Mh1NaShoutoutsOffset));
+
+    byte[] jp1DonorPlain = new byte[SaveCrypto.GetTotalBodyBytes(SaveVariant.Mh1)];
+    Encoding.ASCII.GetBytes("1000").CopyTo(jp1DonorPlain.AsSpan(0x1020A));
+    byte[] jp1DonorEnc = SaveCrypto.Encrypt(jp1DonorPlain, SaveVariant.Mh1, key: 0x00B0, new byte[8]);
+
+    var jp1DonorContainer = new Ps2SaveContainer("BISLPM-65495MH", [
+        new Ps2SaveFile("icon.sys", "PS2D"u8.ToArray()),
+        new Ps2SaveFile("icon00.ico", [5, 6, 7, 8]),
+        new Ps2SaveFile("BISLPM-65495MH", jp1DonorEnc)
+    ]);
+
+    byte[] naEnc = SaveCrypto.Encrypt(naPlain, SaveVariant.Mh1Na, key: 0x6817, new byte[8]);
+    var sourceContainer = new Ps2SaveContainer("BASLUS-20896MH", [
+        new Ps2SaveFile("icon.sys", "PS2D"u8.ToArray()),
+        new Ps2SaveFile("BASLUS-20896MH", naEnc)
+    ]);
+
+    var options = new Mh1ToMhgConversionOptions(TargetVariant: SaveVariant.Mh1);
+    var result = Mh1ToMhgConverter.ConvertContainer(sourceContainer, jp1DonorContainer, options: options);
+
+    Assert(result.Report.EquipmentEntriesRead == 70 &&
+           result.Report.EquipmentEntriesWritten == Mh1ToMhgConverter.Mh1JpEquipmentBoxCapacity &&
+           result.Report.EquipmentEntriesFiltered == 6,
+        "Expected 64 equipment kept and 6 overflow dropped for JP MH1.");
+    Assert(result.Report.ItemBoxEntriesRead == 105 &&
+           result.Report.ItemBoxEntriesWritten == Mh1ToMhgConverter.Mh1JpItemBoxCapacity &&
+           result.Report.ItemBoxEntriesFiltered == 5,
+        "Expected 100 items kept and 5 overflow dropped for JP MH1.");
+
+    var decJp1 = SaveCrypto.Decrypt(result.MhgEncryptedPayload, SaveVariant.Mh1, "BISLPM-65495MH");
+    Assert(decJp1.ChecksumValid, "Converted JP MH1 checksum should be valid.");
+    Assert(result.MhgContainer.DirectoryName == "BISLPM-65495MH", "Expected BISLPM-65495MH container name.");
+
+    var eqWeapon = EquipmentEntry.Read(decJp1.PlaintextBody.AsSpan(Mh1ToMhgConverter.Mh1JpEquippedWeaponOffset, 6));
+    Assert(eqWeapon.Id == 69 && eqWeapon.Type == 0x06, "Expected prioritized equipped weapon (slot 68, id 69) preserved.");
+    Assert(decJp1.PlaintextBody[Mh1ToMhgConverter.Mh1JpEquippedArmorIdsOffset + 2] == 70,
+        "Expected prioritized equipped chest armor (slot 69, id 70) preserved.");
+
+    byte weaponSlot = decJp1.PlaintextBody[Mh1ToMhgConverter.Mh1JpEquippedBoxIndicesOffset + 0];
+    byte chestSlot = decJp1.PlaintextBody[Mh1ToMhgConverter.Mh1JpEquippedBoxIndicesOffset + 3];
+    Assert(weaponSlot < 64 && chestSlot < 64, "Expected remapped equipped box indices within 0..63.");
+    Assert(EquipmentEntry.Read(decJp1.PlaintextBody.AsSpan(Mh1ToMhgConverter.EquipmentBoxOffset + weaponSlot * 6, 6)).Id == 69,
+        "Remapped weapon box slot should point to id 69.");
+
+    var jpBox0 = ItemEntry.Read(decJp1.PlaintextBody.AsSpan(Mh1ToMhgConverter.Mh1JpItemBoxOffset, 4));
+    Assert(jpBox0.Id == 1 && jpBox0.Quantity == 2, "Expected JP MH1 item box at 0x1041C.");
+    Assert(BinaryPrimitives.ReadUInt32LittleEndian(decJp1.PlaintextBody.AsSpan(Mh1ToMhgConverter.Mh1JpPlaytimeSecondsOffset, 4)) == 7200,
+        "Expected JP MH1 playtime 7200s at 0x105CC.");
+    Assert(Encoding.ASCII.GetString(decJp1.PlaintextBody.AsSpan(Mh1ToMhgConverter.Mh1JpShoutoutsOffset, 5)) == "Hello",
+        "Expected JP MH1 shoutout at 0x10FF8.");
+});
+
+RunTest("Ps2MemoryCardWriter and PsuArchive keep default 0x8427 mode on dot and dotdot entries", () =>
+{
+    var protectedContainer = new Ps2SaveContainer(
+        DirectoryName: "BISLPM-65495MH",
+        Files:
+        [
+            new Ps2SaveFile("BISLPM-65495MH", new byte[128], Mode: Ps2DirEntry.DefaultFileMode)
+        ],
+        DirectoryMode: 0x842F);
+
+    byte[] psuBytes = PsuArchive.Write(protectedContainer);
+    var psuRoot = Ps2DirEntry.Read(psuBytes.AsSpan(0, Ps2DirEntry.SizeBytes));
+    var psuDot = Ps2DirEntry.Read(psuBytes.AsSpan(Ps2DirEntry.SizeBytes, Ps2DirEntry.SizeBytes));
+    var psuDotDot = Ps2DirEntry.Read(psuBytes.AsSpan(Ps2DirEntry.SizeBytes * 2, Ps2DirEntry.SizeBytes));
+    Assert(psuRoot.Mode == 0x842F, $"Expected PSU root mode 0x842F, got 0x{psuRoot.Mode:X4}.");
+    Assert(psuDot.Mode == Ps2DirEntry.DefaultDirectoryMode, $"Expected PSU '.' mode 0x8427, got 0x{psuDot.Mode:X4}.");
+    Assert(psuDotDot.Mode == Ps2DirEntry.DefaultDirectoryMode, $"Expected PSU '..' mode 0x8427, got 0x{psuDotDot.Mode:X4}.");
+
+    byte[] baseCard = BuildSyntheticPs2Card([], includeEcc: true);
+    byte[] writtenCard = Ps2MemoryCardWriter.WriteSaveContainer(baseCard, protectedContainer);
+    var parsedCard = Ps2MemoryCard.Open(writtenCard);
+    var dir = parsedCard.ListSaveDirectories().Single(d => d.Name == "BISLPM-65495MH");
+    Assert(dir.Mode == 0x842F, $"Expected card root dir mode 0x842F, got 0x{dir.Mode:X4}.");
+
+    var children = parsedCard.ReadChildDirectoryEntries(dir);
+    var mcDot = children.Single(c => c.Name == ".");
+    var mcDotDot = children.Single(c => c.Name == "..");
+    Assert(mcDot.Mode == Ps2DirEntry.DefaultDirectoryMode, $"Expected card '.' mode 0x8427, got 0x{mcDot.Mode:X4}.");
+    Assert(mcDotDot.Mode == Ps2DirEntry.DefaultDirectoryMode, $"Expected card '..' mode 0x8427, got 0x{mcDotDot.Mode:X4}.");
+});
+
+RunTest("Import path preserves donor 0x105D3 flag and avoids writing blocked equipped weapon", () =>
+{
+    Assert(Mh1ToMhgConverter.ResolveTargetVariant(MhTransferMode.Direct) == SaveVariant.Mhg, "Direct should map to Mhg.");
+    Assert(Mh1ToMhgConverter.ResolveTargetVariant(MhTransferMode.Import) == SaveVariant.Mh1, "Import should map to Mh1.");
+
+    byte[] naPlain = new byte[SaveCrypto.GetTotalBodyBytes(SaveVariant.Mh1Na)];
+    "NAHunter"u8.CopyTo(naPlain.AsSpan(Mh1ToMhgConverter.CharacterNameOffset));
+    naPlain[Mh1ToMhgConverter.NameTerminatorMarkerOffset] = Mh1ToMhgConverter.ExpectedNameTerminatorMarker;
+    naPlain[Mh1ToMhgConverter.Mh1NaPrePouchBlockOffset + 0x27] = 0x00;
+    naPlain[Mh1ToMhgConverter.PlaytimeOffset] = 0x05;
+    naPlain[Mh1ToMhgConverter.QuestFlagsOffset + 8] = 0xB0;
+    naPlain[Mh1ToMhgConverter.Mh1NaPrePouchBlockOffset + 0x10] = 0xF8; // 0x105BC in JP MH1
+    naPlain[Mh1ToMhgConverter.Mh1NaPrePouchBlockOffset + 0x9C] = 0xEF; // 0x10648 in JP MH1
+    new ItemEntry(0x008E, 99).Write(naPlain.AsSpan(Mh1ToMhgConverter.Mh1NaItemPouchOffset));
+
+    // Put a blocked weapon in slot 0 (equipped) and a valid fallback weapon in slot 1.
+    var blockedWeapon = new EquipmentEntry(0x01, 0x06, 0x00FA, 0x0000);
+    var validWeapon = new EquipmentEntry(0x01, 0x06, 0x009C, 0x0000);
+    blockedWeapon.Write(naPlain.AsSpan(Mh1ToMhgConverter.EquipmentBoxOffset, EquipmentEntry.SizeBytes));
+    validWeapon.Write(naPlain.AsSpan(Mh1ToMhgConverter.EquipmentBoxOffset + EquipmentEntry.SizeBytes, EquipmentEntry.SizeBytes));
+    (blockedWeapon with { Flags = 0x00 }).Write(naPlain.AsSpan(Mh1ToMhgConverter.Mh1NaEquippedWeaponOffset, EquipmentEntry.SizeBytes));
+    naPlain.AsSpan(Mh1ToMhgConverter.Mh1NaEquippedBoxIndicesOffset, 6).Fill(0xFF);
+    naPlain[Mh1ToMhgConverter.Mh1NaEquippedBoxIndicesOffset] = 0;
+
+    byte[] jpDonorPlain = new byte[SaveCrypto.GetTotalBodyBytes(SaveVariant.Mh1)];
+    jpDonorPlain[Mh1ToMhgConverter.PlaytimeOffset] = 0x04;
+    jpDonorPlain[Mh1ToMhgConverter.Mh1JpPrePouchBlockOffset + 0x27] = 0x01; // 0x105D3 in real JP MH1
+
+    var options = new Mh1ToMhgConversionOptions(
+        TargetVariant: Mh1ToMhgConverter.ResolveTargetVariant(MhTransferMode.Import),
+        AdditionalBlockedEquipment: new HashSet<(byte Type, ushort Id)> { (0x06, 0x00FA) },
+        ClearItemPouch: true);
+
+    var (outPlain, _) = Mh1ToMhgConverter.ConvertPlaintext(naPlain, SaveVariant.Mh1Na, jpDonorPlain, options);
+
+    Assert(outPlain[0x105D3] == 0x01, $"Expected donor 0x105D3=0x01 to be preserved, got 0x{outPlain[0x105D3]:X2}.");
+    Assert(outPlain[Mh1ToMhgConverter.PlaytimeOffset] == 0x04, "Expected clean JP MH1 donor 0x1027C preserved.");
+    Assert(outPlain[Mh1ToMhgConverter.QuestFlagsOffset + 8] == 0x00, "Expected NA MH1 quest flags stripped for JP MH1 import.");
+    Assert(outPlain[0x105BC] == 0x00 && outPlain[0x10648] == 0x00, "Expected NA MH1 unknown pre-pouch counters stripped.");
+    Assert(ItemEntry.Read(outPlain.AsSpan(Mh1ToMhgConverter.Mh1JpItemPouchOffset, 4)).IsEmpty, "Expected pouch cleared when ClearItemPouch=true.");
+    var equipped = EquipmentEntry.Read(outPlain.AsSpan(Mh1ToMhgConverter.Mh1JpEquippedWeaponOffset, EquipmentEntry.SizeBytes));
+    Assert(equipped.Id == 0x009C, $"Expected fallback weapon 0x009C when slot 0 was blocked, got 0x{equipped.Id:X4}.");
+    Assert(outPlain[Mh1ToMhgConverter.Mh1JpEquippedBoxIndicesOffset] == 0,
+        $"Expected reindexed equipped box slot 0, got {outPlain[Mh1ToMhgConverter.Mh1JpEquippedBoxIndicesOffset]}.");
+});
+
+RunTest("MH1W-only items convert to JP counterparts in MHG and omit unsupported entries", () =>
+{
+    byte[] naPlain = new byte[SaveCrypto.GetTotalBodyBytes(SaveVariant.Mh1Na)];
+    "MH1WHunt"u8.CopyTo(naPlain.AsSpan(Mh1ToMhgConverter.CharacterNameOffset));
+    naPlain[Mh1ToMhgConverter.NameTerminatorMarkerOffset] = Mh1ToMhgConverter.ExpectedNameTerminatorMarker;
+
+    // Slot 0: GMR Chrome Heart (0x0103, equipped) -> MHG G-Blade (0x0103)
+    // Slot 1: Dual Blades Twin Dagger (0x00EA) -> MHG Twin Dagger (0x00EA)
+    // Slot 2: Core Iron Sword (0x0001)
+    // Slot 3: Unmapped melee ID beyond MH1W/MHG parity (0x0104) -> not converted
+    var gmr = new EquipmentEntry(0x01, 0x06, 0x0103, 0x0000);
+    var duals = new EquipmentEntry(0x01, 0x06, 0x00EA, 0x0000);
+    var iron = new EquipmentEntry(0x01, 0x06, 0x0001, 0x0000);
+    var unmappedWeapon = new EquipmentEntry(0x01, 0x06, 0x0104, 0x0000);
+    gmr.Write(naPlain.AsSpan(Mh1ToMhgConverter.EquipmentBoxOffset));
+    duals.Write(naPlain.AsSpan(Mh1ToMhgConverter.EquipmentBoxOffset + 6));
+    iron.Write(naPlain.AsSpan(Mh1ToMhgConverter.EquipmentBoxOffset + 12));
+    unmappedWeapon.Write(naPlain.AsSpan(Mh1ToMhgConverter.EquipmentBoxOffset + 18));
+    (gmr with { Flags = 0x00 }).Write(naPlain.AsSpan(Mh1ToMhgConverter.Mh1NaEquippedWeaponOffset));
+    naPlain.AsSpan(Mh1ToMhgConverter.Mh1NaEquippedBoxIndicesOffset, 6).Fill(0xFF);
+    naPlain[Mh1ToMhgConverter.Mh1NaEquippedBoxIndicesOffset] = 0;
+
+    new ItemEntry(0x0006, 5).Write(naPlain.AsSpan(Mh1ToMhgConverter.Mh1NaItemBoxOffset));
+    new ItemEntry(0x011A, 3).Write(naPlain.AsSpan(Mh1ToMhgConverter.Mh1NaItemBoxOffset + 4));
+    new ItemEntry(0x011D, 2).Write(naPlain.AsSpan(Mh1ToMhgConverter.Mh1NaItemPouchOffset));
+
+    byte[] mhgDonor = new byte[SaveCrypto.GetTotalBodyBytes(SaveVariant.Mhg)];
+    var (mhgOut, mhgReport) = Mh1ToMhgConverter.ConvertPlaintext(
+        naPlain,
+        SaveVariant.Mh1Na,
+        mhgDonor,
+        new Mh1ToMhgConversionOptions(TargetVariant: SaveVariant.Mhg));
+
+    Assert(mhgReport.EquipmentEntriesWritten == 3 && mhgReport.EquipmentEntriesFiltered == 1,
+        $"Expected 3 converted equipment entries and 1 filtered for MHG, got {mhgReport.EquipmentEntriesWritten}/{mhgReport.EquipmentEntriesFiltered}.");
+    Assert(EquipmentEntry.Read(mhgOut.AsSpan(Mh1ToMhgConverter.EquipmentBoxOffset, 6)).Id == 0x0103,
+        "Expected GMR Chrome Heart mapped to MHG G-Blade (0x0103).");
+    Assert(EquipmentEntry.Read(mhgOut.AsSpan(Mh1ToMhgConverter.EquipmentBoxOffset + 6, 6)).Id == 0x00EA,
+        "Expected Dual Blades (0x00EA) preserved in MHG.");
+    Assert(EquipmentEntry.Read(mhgOut.AsSpan(Mh1ToMhgConverter.MhgEquippedWeaponOffset, 6)).Id == 0x0103,
+        "Expected equipped MHG G-Blade (0x0103).");
+    Assert(mhgReport.Warnings.Any(w => w.Contains("G-Blade", StringComparison.Ordinal)),
+        "Expected conversion warning noting GMR Chrome Heart -> G-Blade.");
+    Assert(mhgReport.ItemBoxEntriesWritten == 1 && mhgReport.ItemBoxEntriesFiltered == 1,
+        "Expected unmapped item 0x011A filtered in MHG item box.");
+    Assert(ItemEntry.Read(mhgOut.AsSpan(Mh1ToMhgConverter.MhgItemPouchOffset, 4)).IsEmpty,
+        "Expected unmapped pouch item 0x011D filtered.");
+
+    // Now convert the same save for JP MH1 import without manual AdditionalBlockedEquipment:
+    // GMR Chrome Heart (0x0103), Dual Blades (0x00EA), and 0x0104 all lack JP MH1 counterparts -> omit all 3 and fall back to Iron Sword (0x0001).
+    byte[] jp1Donor = new byte[SaveCrypto.GetTotalBodyBytes(SaveVariant.Mh1)];
+    var (jp1Out, jp1Report) = Mh1ToMhgConverter.ConvertPlaintext(
+        naPlain,
+        SaveVariant.Mh1Na,
+        jp1Donor,
+        new Mh1ToMhgConversionOptions(TargetVariant: SaveVariant.Mh1));
+
+    Assert(jp1Report.EquipmentEntriesWritten == 1 && jp1Report.EquipmentEntriesFiltered == 3,
+        $"Expected only 1 valid JP MH1 weapon kept and 3 omitted, got {jp1Report.EquipmentEntriesWritten}/{jp1Report.EquipmentEntriesFiltered}.");
+    Assert(EquipmentEntry.Read(jp1Out.AsSpan(Mh1ToMhgConverter.EquipmentBoxOffset, 6)).Id == 0x0001,
+        "Expected core Iron Sword (0x0001) retained for JP MH1.");
+    Assert(EquipmentEntry.Read(jp1Out.AsSpan(Mh1ToMhgConverter.Mh1JpEquippedWeaponOffset, 6)).Id == 0x0001,
+        "Expected equipped weapon fallback to Iron Sword (0x0001) when GMR Chrome Heart has no JP MH1 counterpart.");
+});
+
 Console.WriteLine($"All {passed} tests passed.");
 return 0;
+
+static byte[] BuildSyntheticPs2Card(IReadOnlyList<Ps2SaveContainer> saves, bool includeEcc)
+{
+    const int pageLen = 512;
+    const int pagesPerCluster = 2;
+    const int clusterSize = pageLen * pagesPerCluster; // 1024
+    const uint clustersPerCard = 8192;
+    const uint allocOffset = 41;
+    const uint ifcCluster = 8;
+    const uint fatStartCluster = 9;
+    const int fatClusterCount = 32; // 32 * 256 = 8192 entries
+
+    byte[][] logicalClusters = new byte[clustersPerCard][];
+    for (int i = 0; i < clustersPerCard; i++)
+    {
+        logicalClusters[i] = new byte[clusterSize];
+    }
+
+    uint[] fat = new uint[clustersPerCard];
+    uint nextRelCluster = 0;
+
+    uint AllocChain(ReadOnlySpan<byte> data)
+    {
+        int needed = Math.Max(1, (data.Length + clusterSize - 1) / clusterSize);
+        uint first = nextRelCluster;
+        for (int i = 0; i < needed; i++)
+        {
+            uint current = nextRelCluster++;
+            int offset = i * clusterSize;
+            int copy = Math.Min(clusterSize, Math.Max(0, data.Length - offset));
+            if (copy > 0)
+            {
+                data.Slice(offset, copy).CopyTo(logicalClusters[allocOffset + current]);
+            }
+
+            fat[current] = i == needed - 1
+                ? 0xFFFF_FFFF
+                : 0x8000_0000 | (current + 1);
+        }
+
+        return first;
+    }
+
+    // Reserve root directory clusters first
+    uint rootEntryCount = (uint)(2 + saves.Count);
+    uint rootCluster = AllocChain(new byte[rootEntryCount * Ps2DirEntry.SizeBytes]);
+    var rootEntries = new List<Ps2DirEntry>
+    {
+        new(Ps2DirEntry.DefaultDirectoryMode, 0, rootEntryCount, default, rootCluster, 0, default, 0, "."),
+        new(Ps2DirEntry.DefaultDirectoryMode, 0, 0, default, rootCluster, 0, default, 0, "..")
+    };
+
+    foreach (var save in saves)
+    {
+        uint childCount = (uint)(2 + save.Files.Count);
+        byte[] dirBytes = new byte[childCount * Ps2DirEntry.SizeBytes];
+        uint dirCluster = AllocChain(new byte[dirBytes.Length]);
+
+        new Ps2DirEntry(Ps2DirEntry.DefaultDirectoryMode, 0, childCount, save.Created, dirCluster, 0, save.Modified, 0, ".")
+            .Write(dirBytes.AsSpan(0, Ps2DirEntry.SizeBytes));
+        new Ps2DirEntry(Ps2DirEntry.DefaultDirectoryMode, 0, 0, save.Created, rootCluster, 0, save.Modified, 0, "..")
+            .Write(dirBytes.AsSpan(Ps2DirEntry.SizeBytes, Ps2DirEntry.SizeBytes));
+
+        for (int i = 0; i < save.Files.Count; i++)
+        {
+            var file = save.Files[i];
+            uint fileCluster = AllocChain(file.Data);
+            new Ps2DirEntry(file.Mode, 0, (uint)file.Data.Length, file.Created, fileCluster, 0, file.Modified, file.Attr, file.Name)
+                .Write(dirBytes.AsSpan((2 + i) * Ps2DirEntry.SizeBytes, Ps2DirEntry.SizeBytes));
+        }
+
+        // Write populated directory entries back into its allocated clusters
+        uint cur = dirCluster;
+        int written = 0;
+        while (written < dirBytes.Length)
+        {
+            int chunk = Math.Min(clusterSize, dirBytes.Length - written);
+            dirBytes.AsSpan(written, chunk).CopyTo(logicalClusters[allocOffset + cur]);
+            written += chunk;
+            uint next = fat[cur];
+            if (next == 0xFFFF_FFFF) break;
+            cur = next & 0x7FFF_FFFF;
+        }
+
+        rootEntries.Add(new Ps2DirEntry(
+            save.DirectoryMode,
+            0,
+            childCount,
+            save.Created,
+            dirCluster,
+            0,
+            save.Modified,
+            save.Attr,
+            save.DirectoryName));
+    }
+
+    // Write root directory entries into root clusters
+    byte[] rootBytes = new byte[rootEntries.Count * Ps2DirEntry.SizeBytes];
+    for (int i = 0; i < rootEntries.Count; i++)
+    {
+        rootEntries[i].Write(rootBytes.AsSpan(i * Ps2DirEntry.SizeBytes, Ps2DirEntry.SizeBytes));
+    }
+
+    {
+        uint cur = rootCluster;
+        int written = 0;
+        while (written < rootBytes.Length)
+        {
+            int chunk = Math.Min(clusterSize, rootBytes.Length - written);
+            rootBytes.AsSpan(written, chunk).CopyTo(logicalClusters[allocOffset + cur]);
+            written += chunk;
+            uint next = fat[cur];
+            if (next == 0xFFFF_FFFF) break;
+            cur = next & 0x7FFF_FFFF;
+        }
+    }
+
+    // Write Indirect FAT and FAT clusters
+    for (int i = 0; i < fatClusterCount; i++)
+    {
+        uint fatPhys = fatStartCluster + (uint)i;
+        BinaryPrimitives.WriteUInt32LittleEndian(logicalClusters[ifcCluster].AsSpan(i * 4, 4), fatPhys);
+        for (int j = 0; j < 256; j++)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(
+                logicalClusters[fatPhys].AsSpan(j * 4, 4),
+                fat[i * 256 + j]);
+        }
+    }
+
+    // Write Superblock in cluster 0
+    Span<byte> sb = logicalClusters[0];
+    "Sony PS2 Memory Card Format "u8.CopyTo(sb);
+    "1.2.0.0\0"u8.CopyTo(sb.Slice(0x1C));
+    BinaryPrimitives.WriteUInt16LittleEndian(sb.Slice(0x28, 2), pageLen);
+    BinaryPrimitives.WriteUInt16LittleEndian(sb.Slice(0x2A, 2), pagesPerCluster);
+    BinaryPrimitives.WriteUInt16LittleEndian(sb.Slice(0x2C, 2), 16);
+    BinaryPrimitives.WriteUInt32LittleEndian(sb.Slice(0x30, 4), clustersPerCard);
+    BinaryPrimitives.WriteUInt32LittleEndian(sb.Slice(0x34, 4), allocOffset);
+    BinaryPrimitives.WriteUInt32LittleEndian(sb.Slice(0x38, 4), clustersPerCard - allocOffset);
+    BinaryPrimitives.WriteUInt32LittleEndian(sb.Slice(0x3C, 4), rootCluster);
+    BinaryPrimitives.WriteUInt32LittleEndian(sb.Slice(0x50, 4), ifcCluster);
+    for (int i = 1; i < 32; i++)
+    {
+        BinaryPrimitives.WriteUInt32LittleEndian(sb.Slice(0x50 + i * 4, 4), 0xFFFF_FFFF);
+    }
+
+    int pageStride = includeEcc ? pageLen + 16 : pageLen;
+    byte[] raw = new byte[clustersPerCard * pagesPerCluster * pageStride];
+    for (int c = 0; c < clustersPerCard; c++)
+    {
+        for (int p = 0; p < pagesPerCluster; p++)
+        {
+            int dstOffset = (c * pagesPerCluster + p) * pageStride;
+            logicalClusters[c].AsSpan(p * pageLen, pageLen).CopyTo(raw.AsSpan(dstOffset, pageLen));
+        }
+    }
+
+    return raw;
+}
 
 void RunTest(string name, Action body)
 {

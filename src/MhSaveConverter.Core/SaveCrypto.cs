@@ -9,7 +9,8 @@ public enum SaveVariant
 {
     Unknown = 0,
     Mh1 = 1,
-    Mhg = 2
+    Mhg = 2,
+    Mh1Na = 3
 }
 
 /// <summary>
@@ -45,13 +46,16 @@ public sealed record DecryptedSave(
 public static class SaveCrypto
 {
     public const int Mh1BodyWords = 0x8A20;
+    public const int Mh1NaBodyWords = 0x8DBC;
     public const int MhgBodyWords = 0x9860;
+    public const int DefaultTrailerBytes = 8;
     public const ushort PrngMultiplier = 0x00B0;
     public const ushort PrngModulus = 0xFF53;
 
     public static int GetBodyWordCount(SaveVariant variant) => variant switch
     {
         SaveVariant.Mh1 => Mh1BodyWords,
+        SaveVariant.Mh1Na => Mh1NaBodyWords,
         SaveVariant.Mhg => MhgBodyWords,
         _ => throw new ArgumentOutOfRangeException(nameof(variant), variant, "Unsupported save variant.")
     };
@@ -86,14 +90,20 @@ public static class SaveCrypto
         }
 
         int mhgExpectedBytes = SaveHeader.HeaderSizeBytes + GetTotalBodyBytes(SaveVariant.Mhg);
+        int mh1NaExpectedBytes = SaveHeader.HeaderSizeBytes + GetTotalBodyBytes(SaveVariant.Mh1Na);
         int mh1ExpectedBytes = SaveHeader.HeaderSizeBytes + GetTotalBodyBytes(SaveVariant.Mh1);
 
-        if (data.Length == mhgExpectedBytes)
+        if (data.Length == mhgExpectedBytes || data.Length == mhgExpectedBytes + DefaultTrailerBytes)
         {
             return SaveVariant.Mhg;
         }
 
-        if (data.Length == mh1ExpectedBytes)
+        if (data.Length == mh1NaExpectedBytes || data.Length == mh1NaExpectedBytes + DefaultTrailerBytes)
+        {
+            return SaveVariant.Mh1Na;
+        }
+
+        if (data.Length == mh1ExpectedBytes || data.Length == mh1ExpectedBytes + DefaultTrailerBytes)
         {
             return SaveVariant.Mh1;
         }
@@ -103,6 +113,11 @@ public static class SaveCrypto
             if (fileNameHint.EndsWith("MHG", StringComparison.OrdinalIgnoreCase) && data.Length >= mhgExpectedBytes)
             {
                 return SaveVariant.Mhg;
+            }
+
+            if (fileNameHint.Contains("BASLUS-20896", StringComparison.OrdinalIgnoreCase) && data.Length >= mh1NaExpectedBytes)
+            {
+                return SaveVariant.Mh1Na;
             }
 
             if (fileNameHint.EndsWith("MH", StringComparison.OrdinalIgnoreCase) && data.Length >= mh1ExpectedBytes)
