@@ -15,25 +15,38 @@ namespace MhSaveConverter.App;
 internal sealed class Ps2IconRenderer
 {
     private readonly MeshGeometry3D _mesh;
+    private readonly Point3DCollection _restPositions;
     private readonly AxisAngleRotation3D _rotation;
+    private readonly ScaleTransform3D _scale;
+    private readonly TranslateTransform3D _bounceTranslate;
     private readonly AnimData? _anim;
     private readonly DispatcherTimer _timer;
-    private readonly DateTime _startTime = DateTime.UtcNow;
     private readonly double _initialAngleDegrees;
     private readonly double _degreesPerSecond;
 
+    private DateTime _phaseStartTime;
+    private double _spinStartAngle;
+
     private Ps2IconRenderer(
         MeshGeometry3D mesh,
+        Point3DCollection restPositions,
         AxisAngleRotation3D rotation,
+        ScaleTransform3D scale,
+        TranslateTransform3D bounceTranslate,
         AnimData? anim,
         double initialAngleDegrees,
         double degreesPerSecond)
     {
         _mesh = mesh;
+        _restPositions = restPositions;
         _rotation = rotation;
+        _scale = scale;
+        _bounceTranslate = bounceTranslate;
         _anim = anim;
         _initialAngleDegrees = initialAngleDegrees;
         _degreesPerSecond = degreesPerSecond;
+        _spinStartAngle = initialAngleDegrees;
+        _phaseStartTime = DateTime.UtcNow;
 
         _timer = new DispatcherTimer(DispatcherPriority.Render)
         {
@@ -47,7 +60,8 @@ internal sealed class Ps2IconRenderer
         string resourceFolder = "Assets",
         bool loadAnim = true,
         double initialAngleDegrees = 0.0,
-        double degreesPerSecond = 72.0)
+        double degreesPerSecond = 72.0,
+        bool autoStart = false)
     {
         try
         {
@@ -64,6 +78,7 @@ internal sealed class Ps2IconRenderer
             }
 
             var mesh = LoadObjMesh(objStream);
+            var restPositions = new Point3DCollection(mesh.Positions);
             var bitmap = new BitmapImage();
             bitmap.BeginInit();
             bitmap.StreamSource = pngStream;
@@ -87,17 +102,35 @@ internal sealed class Ps2IconRenderer
             double centerY = bounds.Y + bounds.SizeY / 2.0;
             double centerZ = bounds.Z + bounds.SizeZ / 2.0;
 
-            var rotation = new AxisAngleRotation3D(new Vector3D(0, 1, 0), 0);
+            var scale = new ScaleTransform3D(1, 1, 1);
+            var rotation = new AxisAngleRotation3D(new Vector3D(0, 1, 0), initialAngleDegrees);
+            var bounceTranslate = new TranslateTransform3D(0, 0, 0);
+
             var transformGroup = new Transform3DGroup();
             transformGroup.Children.Add(new TranslateTransform3D(-centerX, -centerY, -centerZ));
+            transformGroup.Children.Add(scale);
             transformGroup.Children.Add(new RotateTransform3D(rotation));
+            transformGroup.Children.Add(bounceTranslate);
             model.Transform = transformGroup;
 
             targetVisual.Content = model;
 
             AnimData? anim = animStream is not null ? LoadAnim(animStream) : null;
-            var renderer = new Ps2IconRenderer(mesh, rotation, anim, initialAngleDegrees, degreesPerSecond);
-            renderer._timer.Start();
+            var renderer = new Ps2IconRenderer(
+                mesh,
+                restPositions,
+                rotation,
+                scale,
+                bounceTranslate,
+                anim,
+                initialAngleDegrees,
+                degreesPerSecond);
+
+            if (autoStart)
+            {
+                renderer._timer.Start();
+            }
+
             return renderer;
         }
         catch
@@ -106,17 +139,64 @@ internal sealed class Ps2IconRenderer
         }
     }
 
+    public void BounceAndSpin()
+    {
+        _spinStartAngle = _rotation.Angle;
+        _phaseStartTime = DateTime.UtcNow;
+        _bounceTranslate.OffsetY = 0;
+        _scale.ScaleX = 1.0;
+        _scale.ScaleY = 1.0;
+        _scale.ScaleZ = 1.0;
+        if (!_timer.IsEnabled)
+        {
+            _timer.Start();
+        }
+    }
+
+    public void ResetToIdle()
+    {
+        _timer.Stop();
+        _rotation.Angle = _initialAngleDegrees;
+        _spinStartAngle = _initialAngleDegrees;
+        _bounceTranslate.OffsetY = 0;
+        _scale.ScaleX = 1.0;
+        _scale.ScaleY = 1.0;
+        _scale.ScaleZ = 1.0;
+        _mesh.Positions = new Point3DCollection(_restPositions);
+    }
+
     public void Stop() => _timer.Stop();
 
     private void OnTick(object? sender, EventArgs e)
     {
-        double elapsed = (DateTime.UtcNow - _startTime).TotalSeconds;
-        _rotation.Angle = (_initialAngleDegrees + elapsed * _degreesPerSecond) % 360.0;
+        const double bounceDurationSeconds = 0.42;
+        double elapsed = (DateTime.UtcNow - _phaseStartTime).TotalSeconds;
+
+        if (elapsed < bounceDurationSeconds)
+        {
+            double p = elapsed / bounceDurationSeconds;
+            double arc = Math.Sin(p * Math.PI);
+            _bounceTranslate.OffsetY = arc * 0.65;
+            double s = 1.0 + arc * 0.12;
+            _scale.ScaleX = s;
+            _scale.ScaleY = s;
+            _scale.ScaleZ = s;
+            _rotation.Angle = _spinStartAngle;
+            return;
+        }
+
+        _bounceTranslate.OffsetY = 0;
+        _scale.ScaleX = 1.0;
+        _scale.ScaleY = 1.0;
+        _scale.ScaleZ = 1.0;
+
+        double spinElapsed = elapsed - bounceDurationSeconds;
+        _rotation.Angle = (_spinStartAngle + spinElapsed * _degreesPerSecond) % 360.0;
 
         if (_anim is { Frames.Count: > 0 } && _anim.FrameLength > 0)
         {
             // PS2 icon animation runs at ~60 ticks/sec scaled by animSpeed
-            double frameTime = (elapsed * 30.0 * Math.Max(0.1, _anim.AnimSpeed)) % _anim.FrameLength;
+            double frameTime = (spinElapsed * 30.0 * Math.Max(0.1, _anim.AnimSpeed)) % _anim.FrameLength;
             ApplyMorphFrame(frameTime);
         }
     }

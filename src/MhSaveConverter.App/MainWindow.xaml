@@ -3,182 +3,720 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="MH Save Converter"
         Icon="pack://application:,,,/Assets/app.ico"
-        MinWidth="470"
-        SizeToContent="WidthAndHeight"
+        Width="540"
+        SizeToContent="Height"
         ResizeMode="CanMinimize"
         WindowStartupLocation="CenterScreen"
-        Background="{DynamicResource {x:Static SystemColors.ControlBrushKey}}"
+        Background="#FF161412"
         AllowDrop="True"
         DragOver="Window_DragOver"
         Drop="Window_Drop"
         UseLayoutRounding="True">
 
-    <StackPanel Margin="16,10,16,14">
-        <!-- Spinning 3D PS2 Save Icons: MH1 -> MHG -->
-        <StackPanel Orientation="Horizontal"
-                    HorizontalAlignment="Center"
-                    Margin="0,0,0,4">
-            <Viewport3D Width="68" Height="68" IsHitTestVisible="False">
-                <Viewport3D.Camera>
-                    <PerspectiveCamera Position="0,0.9,6.8" LookDirection="0,-0.12,-1" UpDirection="0,1,0" FieldOfView="42" />
-                </Viewport3D.Camera>
-                <ModelVisual3D>
-                    <ModelVisual3D.Content>
-                        <Model3DGroup>
-                            <AmbientLight Color="#FFDCDCDC" />
-                            <DirectionalLight Color="#FFFFFFFF" Direction="-0.4,-0.5,-1" />
-                        </Model3DGroup>
-                    </ModelVisual3D.Content>
-                </ModelVisual3D>
-                <ModelVisual3D x:Name="Mh1IconVisual" />
-            </Viewport3D>
+    <Window.Resources>
+        <!-- MH Stone Backdrop & Texture -->
+        <RadialGradientBrush x:Key="MhStoneBackdropBrush" Center="0.5,0.42" GradientOrigin="0.5,0.42" RadiusX="0.72" RadiusY="0.72">
+            <GradientStop Color="#FF2D2823" Offset="0.0" />
+            <GradientStop Color="#FF1E1A17" Offset="0.58" />
+            <GradientStop Color="#FF141210" Offset="1.0" />
+        </RadialGradientBrush>
 
-            <Path Data="M 0,6 L 14,6 L 14,2 L 24,8.5 L 14,15 L 14,11 L 0,11 Z"
-                  Fill="{DynamicResource {x:Static SystemColors.ControlTextBrushKey}}"
-                  Width="24" Height="17"
-                  Margin="12,0"
-                  VerticalAlignment="Center" />
+        <DrawingBrush x:Key="MhStoneTextureBrush" TileMode="Tile" Viewport="0,0,28,28" ViewportUnits="Absolute">
+            <DrawingBrush.Drawing>
+                <DrawingGroup>
+                    <GeometryDrawing Brush="#16000000">
+                        <GeometryDrawing.Geometry>
+                            <GeometryGroup>
+                                <RectangleGeometry Rect="2,3,6,4" />
+                                <RectangleGeometry Rect="16,14,8,5" />
+                                <RectangleGeometry Rect="6,20,7,4" />
+                            </GeometryGroup>
+                        </GeometryDrawing.Geometry>
+                    </GeometryDrawing>
+                    <GeometryDrawing Brush="#0BFFFFFF">
+                        <GeometryDrawing.Geometry>
+                            <GeometryGroup>
+                                <RectangleGeometry Rect="12,4,5,3" />
+                                <RectangleGeometry Rect="3,12,6,3" />
+                                <RectangleGeometry Rect="20,22,5,3" />
+                            </GeometryGroup>
+                        </GeometryDrawing.Geometry>
+                    </GeometryDrawing>
+                    <GeometryDrawing Brush="#123A2E25">
+                        <GeometryDrawing.Geometry>
+                            <GeometryGroup>
+                                <RectangleGeometry Rect="19,6,6,5" />
+                                <RectangleGeometry Rect="10,18,5,6" />
+                            </GeometryGroup>
+                        </GeometryDrawing.Geometry>
+                    </GeometryDrawing>
+                </DrawingGroup>
+            </DrawingBrush.Drawing>
+        </DrawingBrush>
 
-            <Viewport3D Width="68" Height="68" IsHitTestVisible="False">
-                <Viewport3D.Camera>
-                    <PerspectiveCamera Position="0,0.9,6.8" LookDirection="0,-0.12,-1" UpDirection="0,1,0" FieldOfView="42" />
-                </Viewport3D.Camera>
-                <ModelVisual3D>
-                    <ModelVisual3D.Content>
-                        <Model3DGroup>
-                            <AmbientLight Color="#FFDCDCDC" />
-                            <DirectionalLight Color="#FFFFFFFF" Direction="-0.4,-0.5,-1" />
-                        </Model3DGroup>
-                    </ModelVisual3D.Content>
-                </ModelVisual3D>
-                <ModelVisual3D x:Name="MhgIconVisual" />
-            </Viewport3D>
-        </StackPanel>
+        <!-- Dark Woven Teal-Slate Dialog Fabric -->
+        <DrawingBrush x:Key="MhPanelBrush" TileMode="Tile" Viewport="0,0,8,8" ViewportUnits="Absolute">
+            <DrawingBrush.Drawing>
+                <DrawingGroup>
+                    <GeometryDrawing Brush="#E2112220">
+                        <GeometryDrawing.Geometry>
+                            <RectangleGeometry Rect="0,0,8,8" />
+                        </GeometryDrawing.Geometry>
+                    </GeometryDrawing>
+                    <GeometryDrawing>
+                        <GeometryDrawing.Pen>
+                            <Pen Brush="#5524443F" Thickness="1.2" />
+                        </GeometryDrawing.Pen>
+                        <GeometryDrawing.Geometry>
+                            <GeometryGroup>
+                                <LineGeometry StartPoint="-2,6" EndPoint="6,-2" />
+                                <LineGeometry StartPoint="2,10" EndPoint="10,2" />
+                            </GeometryGroup>
+                        </GeometryDrawing.Geometry>
+                    </GeometryDrawing>
+                    <GeometryDrawing>
+                        <GeometryDrawing.Pen>
+                            <Pen Brush="#66071110" Thickness="1.1" />
+                        </GeometryDrawing.Pen>
+                        <GeometryDrawing.Geometry>
+                            <GeometryGroup>
+                                <LineGeometry StartPoint="-2,2" EndPoint="6,10" />
+                                <LineGeometry StartPoint="2,-2" EndPoint="10,6" />
+                            </GeometryGroup>
+                        </GeometryDrawing.Geometry>
+                    </GeometryDrawing>
+                </DrawingGroup>
+            </DrawingBrush.Drawing>
+        </DrawingBrush>
 
-        <!-- Compact centered source hint (populated via drag-and-drop) -->
-        <StackPanel Orientation="Horizontal"
-                    HorizontalAlignment="Center"
-                    Margin="0,0,0,10">
-            <TextBlock x:Name="SourceHintText"
-                       VerticalAlignment="Center"
-                       FontSize="12"
-                       MaxWidth="320"
-                       TextTrimming="CharacterEllipsis"
-                       Text="Drop an MH1W save (.ps2 / .psu) or click below" />
-            <Button x:Name="ClearSourceButton"
-                    Content="Clear"
-                    Visibility="Collapsed"
-                    Click="ClearSourceButton_Click"
-                    Margin="8,0,0,0"
-                    Padding="8,1"
-                    FontSize="11" />
-        </StackPanel>
+        <!-- Iconic Green Triangle Strip -->
+        <DrawingBrush x:Key="MhGreenTriangleStripBrush" TileMode="Tile" Viewport="0,0,14,9" ViewportUnits="Absolute">
+            <DrawingBrush.Drawing>
+                <GeometryDrawing>
+                    <GeometryDrawing.Brush>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#FF62D47E" Offset="0.0" />
+                            <GradientStop Color="#FF329951" Offset="0.55" />
+                            <GradientStop Color="#FF1E6E35" Offset="1.0" />
+                        </LinearGradientBrush>
+                    </GeometryDrawing.Brush>
+                    <GeometryDrawing.Pen>
+                        <Pen Brush="#FF0D2614" Thickness="0.7" LineJoin="Round" />
+                    </GeometryDrawing.Pen>
+                    <GeometryDrawing.Geometry>
+                        <PathGeometry Figures="M 1,1 L 12,4.5 L 1,8 Z" />
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+            </DrawingBrush.Drawing>
+        </DrawingBrush>
 
-        <!-- Button 1: Convert MH1W to MH1J (Import mode: Dual Blades -> No Dual Blades) -->
-        <Button x:Name="ConvertToMh1jButton"
-                Click="ConvertToMh1jButton_Click"
-                HorizontalContentAlignment="Center"
-                Padding="12,8"
-                Margin="0,0,0,8">
-            <StackPanel HorizontalAlignment="Center">
-                <TextBlock Text="Convert MH1W to MH1J"
-                           FontSize="14.5"
-                           FontWeight="SemiBold"
-                           TextAlignment="Center" />
-                <TextBlock Text="Converts MH1W to MH1J Save for MHG Data Transfer (omits W only Items)"
-                           FontSize="11"
-                           Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"
-                           TextAlignment="Center"
-                           Margin="0,1,0,5" />
+        <!-- Glowing Cyan-Teal Selection Bar -->
+        <LinearGradientBrush x:Key="MhSelectionGlowBrush" StartPoint="0,0.5" EndPoint="1,0.5">
+            <GradientStop Color="#001DA69E" Offset="0.0" />
+            <GradientStop Color="#991DA69E" Offset="0.12" />
+            <GradientStop Color="#DD29C7BB" Offset="0.5" />
+            <GradientStop Color="#991DA69E" Offset="0.88" />
+            <GradientStop Color="#001DA69E" Offset="1.0" />
+        </LinearGradientBrush>
 
-                <!-- [Dual Blades] -> [No Dual Blades] -->
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <Image Source="pack://application:,,,/Assets/dual_blades.png"
-                           Width="20" Height="20"
-                           Stretch="Uniform"
-                           RenderOptions.BitmapScalingMode="HighQuality" />
+        <!-- Soft Aura Behind Active 3D Icon -->
+        <RadialGradientBrush x:Key="MhIconAuraBrush" Center="0.5,0.5" GradientOrigin="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
+            <GradientStop Color="#5529C7BB" Offset="0.0" />
+            <GradientStop Color="#2229C7BB" Offset="0.55" />
+            <GradientStop Color="#0029C7BB" Offset="1.0" />
+        </RadialGradientBrush>
 
-                    <Path Data="M 0,4.5 L 8,4.5 L 8,1.5 L 14,6 L 8,10.5 L 8,7.5 L 0,7.5 Z"
-                          Fill="{DynamicResource {x:Static SystemColors.ControlTextBrushKey}}"
-                          Width="14" Height="12"
-                          Margin="8,0"
-                          VerticalAlignment="Center" />
+        <!-- MH Palette Brushes -->
+        <SolidColorBrush x:Key="MhGoldBorderBrush" Color="#FF7F8859" />
+        <SolidColorBrush x:Key="MhGoldTextBrush" Color="#FFF7F06B" />
+        <SolidColorBrush x:Key="MhPrimaryTextBrush" Color="#FFECEEE8" />
+        <SolidColorBrush x:Key="MhMutedTextBrush" Color="#FF9CB2AA" />
+        <SolidColorBrush x:Key="MhDividerBrush" Color="#FF3B4A41" />
 
-                    <Grid Width="20" Height="20" VerticalAlignment="Center">
-                        <Image Source="pack://application:,,,/Assets/dual_blades.png"
-                               Margin="2"
-                               Stretch="Uniform"
-                               RenderOptions.BitmapScalingMode="HighQuality" />
-                        <Ellipse Stroke="#FFD91E18" StrokeThickness="2" />
-                        <Line X1="3.5" Y1="3.5" X2="16.5" Y2="16.5"
-                              Stroke="#FFD91E18"
-                              StrokeThickness="2"
-                              StrokeStartLineCap="Round"
-                              StrokeEndLineCap="Round" />
-                    </Grid>
-                </StackPanel>
-            </StackPanel>
-        </Button>
+        <!-- Text Drop Shadow (apply only to TextBlocks, never Viewport3D ancestors) -->
+        <DropShadowEffect x:Key="MhTextShadow"
+                          Color="Black"
+                          ShadowDepth="1.5"
+                          Direction="315"
+                          BlurRadius="2"
+                          Opacity="0.9" />
 
-        <!-- Button 2: Import MH1W direct to G (Direct mode: Dual Blades -> Dual Blades) -->
-        <Button x:Name="ImportDirectToGButton"
-                Click="ImportDirectToGButton_Click"
-                HorizontalContentAlignment="Center"
-                Padding="12,8">
-            <StackPanel HorizontalAlignment="Center">
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                    <TextBlock Text="Import MH1W direct to "
-                               FontSize="14.5"
-                               FontWeight="SemiBold"
-                               VerticalAlignment="Center" />
-                    <Image Source="pack://application:,,,/Assets/mhg_g.png"
-                           Height="18"
-                           Stretch="Uniform"
-                           VerticalAlignment="Center"
-                           RenderOptions.BitmapScalingMode="HighQuality" />
-                </StackPanel>
-                <TextBlock Text="Direct Monster Hunter G save (keeps Dual Blades &amp; G-Blade)"
-                           FontSize="11"
-                           Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"
-                           TextAlignment="Center"
-                           Margin="0,1,0,5" />
+        <!-- MH Dialog & Tile Borders -->
+        <Style x:Key="MhDialogBorderStyle" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource MhPanelBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource MhGoldBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1.5" />
+            <Setter Property="CornerRadius" Value="2" />
+            <Setter Property="Padding" Value="12,10" />
+            <Setter Property="Margin" Value="0,0,0,10" />
+        </Style>
 
-                <!-- [Dual Blades] -> [Dual Blades] -->
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <Image Source="pack://application:,,,/Assets/dual_blades.png"
-                           Width="20" Height="20"
-                           Stretch="Uniform"
-                           RenderOptions.BitmapScalingMode="HighQuality" />
+        <Style x:Key="MhIconTileBorderStyle" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource MhPanelBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource MhGoldBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1.5" />
+            <Setter Property="CornerRadius" Value="3" />
+            <Setter Property="Padding" Value="10,8" />
+        </Style>
 
-                    <Path Data="M 0,4.5 L 8,4.5 L 8,1.5 L 14,6 L 8,10.5 L 8,7.5 L 0,7.5 Z"
-                          Fill="{DynamicResource {x:Static SystemColors.ControlTextBrushKey}}"
-                          Width="14" Height="12"
-                          Margin="8,0"
-                          VerticalAlignment="Center" />
+        <Style x:Key="StepTitleStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Foreground" Value="#FFC9D1A8" />
+            <Setter Property="Effect" Value="{StaticResource MhTextShadow}" />
+            <Setter Property="Margin" Value="0,0,0,6" />
+        </Style>
 
-                    <Image Source="pack://application:,,,/Assets/dual_blades.png"
-                           Width="20" Height="20"
-                           Stretch="Uniform"
-                           RenderOptions.BitmapScalingMode="HighQuality" />
-                </StackPanel>
-            </StackPanel>
-        </Button>
+        <Style x:Key="MutedTextStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="{StaticResource MhMutedTextBrush}" />
+            <Setter Property="Effect" Value="{StaticResource MhTextShadow}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
 
-        <!-- Compact bottom status area (hidden until used) -->
-        <StackPanel x:Name="StatusPanel"
-                    Visibility="Collapsed"
-                    Margin="0,10,0,0">
-            <TextBlock x:Name="StatusHeaderText"
-                       FontSize="12.5"
+        <!-- MH Menu Selection RadioButton -->
+        <Style x:Key="MhMenuRadioStyle" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{StaticResource MhPrimaryTextBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="RowBorder"
+                                Background="Transparent"
+                                BorderBrush="Transparent"
+                                BorderThickness="1"
+                                CornerRadius="2"
+                                Padding="8,5">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Path x:Name="SelectArrow"
+                                      Data="M 0,1 L 7,5 L 0,9 Z"
+                                      Width="8"
+                                      Height="10"
+                                      VerticalAlignment="Center"
+                                      Fill="{StaticResource MhGoldTextBrush}"
+                                      Opacity="0" />
+                                <ContentPresenter Grid.Column="1"
+                                                  VerticalAlignment="Center"
+                                                  Margin="6,0,0,0" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="RowBorder" Property="Background" Value="{StaticResource MhSelectionGlowBrush}" />
+                                <Setter TargetName="SelectArrow" Property="Opacity" Value="1" />
+                                <Setter Property="Foreground" Value="{StaticResource MhGoldTextBrush}" />
+                            </Trigger>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsMouseOver" Value="True" />
+                                    <Condition Property="IsChecked" Value="False" />
+                                </MultiTrigger.Conditions>
+                                <Setter TargetName="RowBorder" Property="Background" Value="#3329C7BB" />
+                                <Setter TargetName="SelectArrow" Property="Opacity" Value="0.45" />
+                            </MultiTrigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- MH Button Style -->
+        <Style x:Key="MhButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="{StaticResource MhPanelBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource MhGoldBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1.5" />
+            <Setter Property="Foreground" Value="{StaticResource MhPrimaryTextBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="BtnBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="2"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="BtnBorder" Property="Background" Value="{StaticResource MhSelectionGlowBrush}" />
+                                <Setter TargetName="BtnBorder" Property="BorderBrush" Value="#FFC4CE84" />
+                                <Setter Property="Foreground" Value="{StaticResource MhGoldTextBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="BtnBorder" Property="Background" Value="#CC176E68" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.42" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- MH Dark Expander Style -->
+        <Style x:Key="MhExpanderStyle" TargetType="Expander">
+            <Setter Property="Foreground" Value="{StaticResource MhPrimaryTextBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Expander">
+                        <StackPanel>
+                            <ToggleButton IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                          Cursor="Hand"
+                                          Background="Transparent"
+                                          BorderThickness="0"
+                                          HorizontalContentAlignment="Left"
+                                          Padding="2,2">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Path x:Name="ExpanderArrow"
+                                                      Data="M 0,1 L 7,5 L 0,9 Z"
+                                                      Width="8"
+                                                      Height="10"
+                                                      Stretch="Uniform"
+                                                      Fill="#FFB8C798"
+                                                      VerticalAlignment="Center" />
+                                                <TextBlock x:Name="HeaderText"
+                                                           Text="{TemplateBinding Content}"
+                                                           Foreground="#FFB8C798"
+                                                           FontSize="11.5"
+                                                           FontWeight="SemiBold"
+                                                           Margin="6,0,0,0"
+                                                           VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter TargetName="ExpanderArrow" Property="Data" Value="M 0,2 L 8,2 L 4,8 Z" />
+                                            </Trigger>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="ExpanderArrow" Property="Fill" Value="{StaticResource MhGoldTextBrush}" />
+                                                <Setter TargetName="HeaderText" Property="Foreground" Value="{StaticResource MhGoldTextBrush}" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                                <ToggleButton.Content>
+                                    <Binding Path="Header" RelativeSource="{RelativeSource TemplatedParent}" />
+                                </ToggleButton.Content>
+                            </ToggleButton>
+
+                            <ContentPresenter x:Name="ExpandSite"
+                                              Visibility="Collapsed"
+                                              Margin="0,4,0,0" />
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsExpanded" Value="True">
+                                <Setter TargetName="ExpandSite" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid Background="{StaticResource MhStoneBackdropBrush}">
+        <Rectangle Fill="{StaticResource MhStoneTextureBrush}" IsHitTestVisible="False" />
+
+        <StackPanel Margin="16,12,16,14">
+            <!-- MH Header Title + Green Triangle Strip -->
+            <TextBlock Text="M H   S A V E   C O N V E R T E R"
+                       FontFamily="Trebuchet MS, Segoe UI"
+                       FontSize="16.5"
                        FontWeight="Bold"
-                       Foreground="#FF0000FF"
-                       TextAlignment="Center"
-                       TextWrapping="Wrap" />
-            <TextBlock x:Name="StatusDetailsText"
-                       Margin="0,3,0,0"
-                       FontSize="11"
-                       TextAlignment="Center"
-                       TextWrapping="Wrap" />
+                       HorizontalAlignment="Center"
+                       Effect="{StaticResource MhTextShadow}"
+                       Margin="0,0,0,6">
+                <TextBlock.Foreground>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                        <GradientStop Color="#FFE8D47C" Offset="0.0" />
+                        <GradientStop Color="#FF8FB86E" Offset="0.5" />
+                        <GradientStop Color="#FFD9A652" Offset="1.0" />
+                    </LinearGradientBrush>
+                </TextBlock.Foreground>
+            </TextBlock>
+
+            <Rectangle Height="9"
+                       Fill="{StaticResource MhGreenTriangleStripBrush}"
+                       Margin="0,0,0,12" />
+
+            <!-- Interactive 3D Icon Stage: Drop onto Left Icon -> Click Arrow -> Right Icon -->
+            <Grid x:Name="IconStageGrid" Margin="0,0,0,10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Left Icon Drop Zone -->
+                <Border x:Name="LeftIconDropZone"
+                        Grid.Column="0"
+                        Style="{StaticResource MhIconTileBorderStyle}"
+                        AllowDrop="True"
+                        Cursor="Hand"
+                        DragEnter="LeftIconDropZone_DragEnter"
+                        DragOver="Window_DragOver"
+                        DragLeave="LeftIconDropZone_DragLeave"
+                        Drop="Window_Drop"
+                        MouseLeftButtonUp="LeftIconDropZone_MouseLeftButtonUp"
+                        ToolTip="Drop an NA MH1 save (.ps2 / .mcd / .psu) here, or click to browse">
+                    <Grid>
+                        <Button x:Name="ClearSourceButton"
+                                Style="{StaticResource MhButtonStyle}"
+                                Content="×"
+                                Visibility="Collapsed"
+                                Click="ClearSourceButton_Click"
+                                ToolTip="Clear selected save"
+                                Padding="5,0"
+                                FontSize="12"
+                                FontWeight="Bold"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Top"
+                                Panel.ZIndex="1" />
+
+                        <StackPanel HorizontalAlignment="Center">
+                            <Grid Width="88" Height="88">
+                                <Ellipse x:Name="LeftIconAura"
+                                         Width="84"
+                                         Height="84"
+                                         Fill="{StaticResource MhIconAuraBrush}"
+                                         Opacity="0"
+                                         IsHitTestVisible="False" />
+                                <Viewport3D Width="88" Height="88" IsHitTestVisible="False">
+                                    <Viewport3D.Camera>
+                                        <PerspectiveCamera Position="0,0.8,7.6" LookDirection="0,-0.10,-1" UpDirection="0,1,0" FieldOfView="42" />
+                                    </Viewport3D.Camera>
+                                    <ModelVisual3D>
+                                        <ModelVisual3D.Content>
+                                            <Model3DGroup>
+                                                <AmbientLight Color="#FFDCDCDC" />
+                                                <DirectionalLight Color="#FFFFFFFF" Direction="-0.4,-0.5,-1" />
+                                            </Model3DGroup>
+                                        </ModelVisual3D.Content>
+                                    </ModelVisual3D>
+                                    <ModelVisual3D x:Name="Mh1IconVisual" />
+                                </Viewport3D>
+                            </Grid>
+
+                            <TextBlock x:Name="SourceFileText"
+                                       Text="Drop MH1W save here"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource MhPrimaryTextBrush}"
+                                       Effect="{StaticResource MhTextShadow}"
+                                       TextAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="SourceDetailsText"
+                                       Text="or click icon to browse"
+                                       Style="{StaticResource MutedTextStyle}"
+                                       TextAlignment="Center"
+                                       Margin="0,2,0,0" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Center Clickable Arrow -->
+                <Button x:Name="ConvertArrowButton"
+                        Grid.Column="1"
+                        Style="{StaticResource MhButtonStyle}"
+                        Click="ConvertButton_Click"
+                        IsEnabled="False"
+                        VerticalAlignment="Center"
+                        Margin="10,0"
+                        Padding="12,10"
+                        ToolTip="Click to convert save">
+                    <StackPanel HorizontalAlignment="Center">
+                        <Path x:Name="ConvertArrowPath"
+                              Data="M 0,7 L 18,7 L 18,2 L 32,10.5 L 18,19 L 18,14 L 0,14 Z"
+                              Fill="{StaticResource MhMutedTextBrush}"
+                              Width="32"
+                              Height="21"
+                              HorizontalAlignment="Center" />
+                        <TextBlock x:Name="ConvertArrowLabel"
+                                   Text="Convert"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   Effect="{StaticResource MhTextShadow}"
+                                   HorizontalAlignment="Center"
+                                   Margin="0,4,0,0" />
+                    </StackPanel>
+                </Button>
+
+                <!-- Right Icon Tile -->
+                <Border x:Name="RightIconTile"
+                        Grid.Column="2"
+                        Style="{StaticResource MhIconTileBorderStyle}">
+                    <StackPanel HorizontalAlignment="Center">
+                        <Grid Width="88" Height="88">
+                            <Ellipse x:Name="RightIconAura"
+                                     Width="84"
+                                     Height="84"
+                                     Fill="{StaticResource MhIconAuraBrush}"
+                                     Opacity="0"
+                                     IsHitTestVisible="False" />
+                            <Viewport3D Width="88" Height="88" IsHitTestVisible="False">
+                                <Viewport3D.Camera>
+                                    <PerspectiveCamera Position="0,0.8,7.6" LookDirection="0,-0.10,-1" UpDirection="0,1,0" FieldOfView="42" />
+                                </Viewport3D.Camera>
+                                <ModelVisual3D>
+                                    <ModelVisual3D.Content>
+                                        <Model3DGroup>
+                                            <AmbientLight Color="#FFDCDCDC" />
+                                            <DirectionalLight Color="#FFFFFFFF" Direction="-0.4,-0.5,-1" />
+                                        </Model3DGroup>
+                                    </ModelVisual3D.Content>
+                                </ModelVisual3D>
+                                <ModelVisual3D x:Name="MhgIconVisual" />
+                            </Viewport3D>
+                        </Grid>
+
+                        <TextBlock x:Name="TargetTitleText"
+                                   Text="Monster Hunter G"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource MhPrimaryTextBrush}"
+                                   Effect="{StaticResource MhTextShadow}"
+                                   TextAlignment="Center" />
+                        <TextBlock x:Name="TargetStatusText"
+                                   Text="Waiting for save..."
+                                   Style="{StaticResource MutedTextStyle}"
+                                   TextAlignment="Center"
+                                   Margin="0,2,0,0" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Poogie 3-Second Walk Overlay -->
+                <Canvas x:Name="PoogieWalkCanvas"
+                        Grid.ColumnSpan="3"
+                        Panel.ZIndex="10"
+                        IsHitTestVisible="False"
+                        ClipToBounds="False">
+                    <Image x:Name="PoogieImage"
+                           Source="pack://application:,,,/Assets/poogie.png"
+                           Width="68"
+                           Stretch="Uniform"
+                           Visibility="Collapsed"
+                           RenderOptions.BitmapScalingMode="HighQuality"
+                           RenderTransformOrigin="0.5,0.5">
+                        <Image.RenderTransform>
+                            <TransformGroup>
+                                <RotateTransform x:Name="PoogieWaddleRotate" Angle="0" />
+                                <TranslateTransform x:Name="PoogieTranslate" X="0" Y="0" />
+                            </TransformGroup>
+                        </Image.RenderTransform>
+                    </Image>
+                </Canvas>
+            </Grid>
+
+            <!-- Conversion Options -->
+            <Border x:Name="OptionsBorder" Style="{StaticResource MhDialogBorderStyle}" IsEnabled="False">
+                <StackPanel>
+                    <TextBlock Text="TARGET GAME"
+                               Style="{StaticResource StepTitleStyle}" />
+
+                    <!-- Option A: Direct to G (Recommended) -->
+                    <RadioButton x:Name="DirectToGRadio"
+                                 Style="{StaticResource MhMenuRadioStyle}"
+                                 GroupName="ConversionMode"
+                                 IsChecked="True"
+                                 Checked="ConversionOption_Changed"
+                                 Margin="0,0,0,4">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="Direct to Monster Hunter "
+                                           FontSize="12.5"
+                                           FontWeight="SemiBold"
+                                           Effect="{StaticResource MhTextShadow}"
+                                           VerticalAlignment="Center" />
+                                <Image Source="pack://application:,,,/Assets/mhg_g.png"
+                                       Height="16"
+                                       Stretch="Uniform"
+                                       VerticalAlignment="Center"
+                                       RenderOptions.BitmapScalingMode="HighQuality" />
+                                <TextBlock Text=" (Recommended)"
+                                           FontSize="11.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="#FF6AE68C"
+                                           Effect="{StaticResource MhTextShadow}"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,2,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="Playable MHG save • keeps Dual Blades &amp; G-Blade"
+                                           Style="{StaticResource MutedTextStyle}"
+                                           VerticalAlignment="Center" />
+                                <Image Source="pack://application:,,,/Assets/dual_blades.png"
+                                       Width="15" Height="15"
+                                       Margin="6,0,0,0"
+                                       Stretch="Uniform"
+                                       RenderOptions.BitmapScalingMode="HighQuality" />
+                                <Path Data="M 0,3.5 L 6,3.5 L 6,1 L 10.5,4.5 L 6,8 L 6,5.5 L 0,5.5 Z"
+                                      Fill="#FFB8C9C2"
+                                      Width="11" Height="9"
+                                      Margin="4,0"
+                                      VerticalAlignment="Center" />
+                                <Image Source="pack://application:,,,/Assets/dual_blades.png"
+                                       Width="15" Height="15"
+                                       Stretch="Uniform"
+                                       RenderOptions.BitmapScalingMode="HighQuality" />
+                            </StackPanel>
+                        </StackPanel>
+                    </RadioButton>
+
+                    <!-- Option B: Convert to JP MH1 -->
+                    <RadioButton x:Name="ConvertToMh1jRadio"
+                                 Style="{StaticResource MhMenuRadioStyle}"
+                                 GroupName="ConversionMode"
+                                 Checked="ConversionOption_Changed">
+                        <StackPanel>
+                            <TextBlock Text="Convert to JP MH1 (for MHG Data Transfer)"
+                                       FontSize="12.5"
+                                       FontWeight="SemiBold"
+                                       Effect="{StaticResource MhTextShadow}" />
+                            <StackPanel Orientation="Horizontal" Margin="0,2,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="For MHG's in-game Data Transfer menu • omits NA-only items"
+                                           Style="{StaticResource MutedTextStyle}"
+                                           VerticalAlignment="Center" />
+                                <Image Source="pack://application:,,,/Assets/dual_blades.png"
+                                       Width="15" Height="15"
+                                       Margin="6,0,0,0"
+                                       Stretch="Uniform"
+                                       RenderOptions.BitmapScalingMode="HighQuality" />
+                                <Path Data="M 0,3.5 L 6,3.5 L 6,1 L 10.5,4.5 L 6,8 L 6,5.5 L 0,5.5 Z"
+                                      Fill="#FFB8C9C2"
+                                      Width="11" Height="9"
+                                      Margin="4,0"
+                                      VerticalAlignment="Center" />
+                                <Grid Width="15" Height="15" VerticalAlignment="Center">
+                                    <Image Source="pack://application:,,,/Assets/dual_blades.png"
+                                           Margin="1.5"
+                                           Stretch="Uniform"
+                                           RenderOptions.BitmapScalingMode="HighQuality" />
+                                    <Ellipse Stroke="#FFFF5B5B" StrokeThickness="1.5" />
+                                    <Line X1="2.5" Y1="2.5" X2="12.5" Y2="12.5"
+                                          Stroke="#FFFF5B5B"
+                                          StrokeThickness="1.5"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round" />
+                                </Grid>
+                            </StackPanel>
+                        </StackPanel>
+                    </RadioButton>
+
+                    <Border Height="1" Background="{StaticResource MhDividerBrush}" Margin="0,8" />
+
+                    <TextBlock Text="OUTPUT LOCATION"
+                               Style="{StaticResource StepTitleStyle}" />
+
+                    <RadioButton x:Name="InjectSourceCardRadio"
+                                 Style="{StaticResource MhMenuRadioStyle}"
+                                 GroupName="OutputMode"
+                                 Visibility="Collapsed"
+                                 Checked="ConversionOption_Changed"
+                                 Margin="0,0,0,4">
+                        <StackPanel>
+                            <TextBlock x:Name="InjectSourceCardTitle"
+                                       Text="Inject into this memory card (Recommended)"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Effect="{StaticResource MhTextShadow}" />
+                            <TextBlock x:Name="InjectSourceCardDesc"
+                                       Text="Adds the converted save to your .ps2 card and saves a .bak backup."
+                                       Style="{StaticResource MutedTextStyle}" />
+                        </StackPanel>
+                    </RadioButton>
+
+                    <RadioButton x:Name="SaveAsFileRadio"
+                                 Style="{StaticResource MhMenuRadioStyle}"
+                                 GroupName="OutputMode"
+                                 IsChecked="True"
+                                 Checked="ConversionOption_Changed">
+                        <StackPanel>
+                            <TextBlock x:Name="SaveAsFileTitle"
+                                       Text="Choose output file (.psu archive or .ps2 memory card)..."
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Effect="{StaticResource MhTextShadow}" />
+                            <TextBlock x:Name="SaveAsFileDesc"
+                                       Text="Save a standalone .psu file, or pick an existing .ps2 card to inject into."
+                                       Style="{StaticResource MutedTextStyle}" />
+                        </StackPanel>
+                    </RadioButton>
+
+                    <TextBlock x:Name="DonorHintText"
+                               Style="{StaticResource MutedTextStyle}"
+                               Margin="8,6,0,0"
+                               Visibility="Collapsed" />
+                </StackPanel>
+            </Border>
+
+            <!-- Persistent Bottom MH Prompt Box & Collapsible Log -->
+            <Border x:Name="StatusPanel"
+                    Visibility="Visible"
+                    Style="{StaticResource MhDialogBorderStyle}"
+                    Margin="0">
+                <StackPanel>
+                    <TextBlock x:Name="StatusHeaderText"
+                               Text="Drop an MH1W save onto the left icon, or click it to browse."
+                               FontFamily="Consolas, Segoe UI"
+                               FontSize="12.5"
+                               FontWeight="SemiBold"
+                               Foreground="{StaticResource MhPrimaryTextBrush}"
+                               Effect="{StaticResource MhTextShadow}"
+                               TextAlignment="Center"
+                               TextWrapping="Wrap" />
+                    <TextBlock x:Name="StatusNextStepText"
+                               Margin="0,4,0,0"
+                               FontFamily="Consolas, Segoe UI"
+                               FontSize="11.5"
+                               Foreground="{StaticResource MhMutedTextBrush}"
+                               Effect="{StaticResource MhTextShadow}"
+                               TextAlignment="Center"
+                               TextWrapping="Wrap"
+                               Visibility="Collapsed" />
+
+                    <Expander x:Name="LogExpander"
+                              Style="{StaticResource MhExpanderStyle}"
+                              Header="Conversion log"
+                              IsExpanded="False"
+                              Margin="0,8,0,0"
+                              Visibility="Collapsed">
+                        <StackPanel Margin="0,4,0,0">
+                            <TextBox x:Name="LogTextBox"
+                                     IsReadOnly="True"
+                                     TextWrapping="Wrap"
+                                     VerticalScrollBarVisibility="Auto"
+                                     MaxHeight="130"
+                                     Padding="6"
+                                     Background="#CC0A1514"
+                                     BorderBrush="#FF525D40"
+                                     Foreground="#FFDCE6E0"
+                                     FontFamily="Consolas"
+                                     FontSize="11" />
+                            <Button x:Name="ExportLogButton"
+                                    Style="{StaticResource MhButtonStyle}"
+                                    Content="Export Log..."
+                                    Click="ExportLogButton_Click"
+                                    HorizontalAlignment="Right"
+                                    Margin="0,6,0,0"
+                                    Padding="10,3"
+                                    FontSize="11.5" />
+                        </StackPanel>
+                    </Expander>
+                </StackPanel>
+            </Border>
         </StackPanel>
-    </StackPanel>
+    </Grid>
 </Window>
