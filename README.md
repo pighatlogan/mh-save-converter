@@ -2,7 +2,15 @@
 
 Desktop app, CLI, and .NET 9 library for converting **North American *Monster Hunter* (`SLUS-20896` / `BASLUS-20896MH`)** PS2 saves for **Japanese *Monster Hunter G* (`SLPM-65869` / `BISLPM-65869MHG`)**.
 
+
 ![MH Save Converter Desktop App](docs/app-screenshot.png)
+
+## Follows Normal Import Rules
+Items below rarity 3 are sold
+Village quest progress is reset to "Your First Monster Hunt!"
+Town progress is reset to 4★
+Hunter Rank is reduced to HR 13 if above that rank
+"GMR" The Chrome Heart and Chrome Voucher are removed from inventory and box
 
 ## Two Conversion Paths
 
