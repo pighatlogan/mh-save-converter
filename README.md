@@ -2,7 +2,6 @@
 
 Desktop app, CLI, and .NET 9 library to convert **North American *Monster Hunter* (`SLUS-20896` / `BASLUS-20896MH`)** PS2 saves into **Japanese *Monster Hunter G* (`SLPM-65869` / `BISLPM-65869MHG`)** or **Japanese *Monster Hunter* (`SLPM-65495` / `BISLPM-65495MH`)** saves.
 
-For a detailed breakdown of the solution layout and internal modules, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ![MH Save Converter Desktop App](docs/app-screenshot.png)
 
@@ -32,6 +31,8 @@ For a detailed breakdown of the solution layout and internal modules, see [ARCHI
 ### CLI (`MhSaveConverter.Cli`) & Core Library (`MhSaveConverter.Core`)
 - Commands: `list`, `inspect`, `decrypt`, `encrypt`, `extract`, `inject`, `convert`, and `diff`.
 - Reusable `MhSaveConverter.Core` library shared by both the CLI and WPF app, plus an automated test suite in `tests/MhSaveConverter.Tests`.
+
+For a detailed breakdown of the solution layout and internal modules, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Usage
 
