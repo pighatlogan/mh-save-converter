@@ -6,11 +6,11 @@ Desktop app, CLI, and .NET 9 library for converting **North American *Monster Hu
 ![MH Save Converter Desktop App](docs/app-screenshot.png)
 
 ## Follows Normal Import Rules
-Items below rarity 3 are sold
-Village quest progress is reset to "Your First Monster Hunt!"
-Town progress is reset to 4★
-Hunter Rank is reduced to HR 13 if above that rank
-"GMR" The Chrome Heart and Chrome Voucher are removed from inventory and box
+-Items below rarity 3 are sold
+-Village quest progress is reset to "Your First Monster Hunt!"
+-Town progress is reset to 4★
+-Hunter Rank is reduced to HR 13 if above that rank
+-"GMR" The Chrome Heart and Chrome Voucher are removed from inventory and box
 
 ## Two Conversion Paths
 
@@ -33,6 +33,9 @@ Converts an NA MH1 save into a **JP MH1 (`BISLPM-65495MH`)** save for MHG's in-g
 ## Quick Usage
 
 **Desktop App (Windows):** Drop an MH1W save onto the left icon (or click it to browse), choose your target and output options, and click the center arrow to convert:
+-Desktop application can be found in releases 
+--GUI Available for Windows
+--Comandline only for Linux
 ```powershell
 dotnet run --project src/MhSaveConverter.App
 ```
