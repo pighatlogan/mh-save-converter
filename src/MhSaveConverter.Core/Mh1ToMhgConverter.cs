@@ -91,6 +91,10 @@ public static class Mh1ToMhgConverter
     public const int Mh1NaPrePouchBlockOffset = 0x10814;
     public const int MhgPrePouchBlockOffset = 0x10E54;
     public const int PrePouchBlockLength = 0x102;
+    public const int QuestClearBitfieldBytes = 32;
+    public const int MaxImportedTownQuestBit = 50;
+    public const int Mh1TownLaoShanQuestBit = 101;
+    public const int MhgTownLaoShanQuestBit = 140;
     public const int Mh1NaPlaytimeSecondsOffset = 0x10834;
     public const int MhgPlaytimeSecondsOffset = 0x10E74;
     public const int Mh1NaHunterRankOffset = 0x1083B;
@@ -105,6 +109,8 @@ public static class Mh1ToMhgConverter
     public const int Mh1NaEquippedBoxIndicesOffset = 0x10916;
     public const int MhgEquippedWeaponOffset = 0x10ECC;
     public const int MhgEquippedArmorIdsOffset = 0x10ED2;
+    public const int MhgItemBoxGuidesOffset = 0x10EEF;
+    public const int MhgItemBoxSlotsPerPage = 100;
     public const int MhgEquippedBoxIndicesOffset = 0x10F56;
 
     public const int Mh1NaPostBoxOffset = 0x10F1C;
@@ -154,6 +160,17 @@ public static class Mh1ToMhgConverter
             932,
             EncoderFallback.ReplacementFallback,
             DecoderFallback.ReplacementFallback);
+    }
+
+    /// <summary>
+    /// Resolves the number of unlocked Item Box slots in an MHG save based on Organizer Guide (bit 0)
+    /// and Backpacker Guide (bit 1) flags at <see cref="MhgItemBoxGuidesOffset"/> (100, 200, or 300).
+    /// </summary>
+    public static int GetUnlockedMhgItemBoxCapacity(ReadOnlySpan<byte> mhgPlaintext)
+    {
+        byte flags = mhgPlaintext[MhgItemBoxGuidesOffset];
+        int pages = 1 + (flags & 0x01) + ((flags >> 1) & 0x01);
+        return pages * MhgItemBoxSlotsPerPage;
     }
 
     /// <summary>
@@ -362,6 +379,9 @@ public static class Mh1ToMhgConverter
             targetLayout,
             warnings);
 
+        // 4c. 1*-3* Town quest clears (resetting Town at 4*, while Village progress starts fresh).
+        int townQuestsCleared = TransferTownQuestClears(sourcePlaintext, sourceLayout, dst, targetLayout);
+
         if (totalZennyRefund > 0)
         {
             ulong updatedZenny = Math.Min(MhgTransferTable.MaxZenny, (ulong)zenny + totalZennyRefund);
@@ -380,7 +400,7 @@ public static class Mh1ToMhgConverter
         if (targetLayout.Variant == SaveVariant.Mhg)
         {
             warnings.Add(
-                "Note: MHG does not carry over MH1 village quest clear stamps directly (0x10293 / 0x10E66 / 0x10FE6 track MHG quest progression).");
+                "Note: Village quest progress starts fresh in MHG; cleared 1*-3* Town quests carry over (Town resets at 4*).");
         }
 
         var report = new ConversionReport(
@@ -401,7 +421,8 @@ public static class Mh1ToMhgConverter
             SourceHunterRank: sourceHr,
             TargetHunterRank: targetHr,
             SourceHunterRankPoints: sourceHrp,
-            TargetHunterRankPoints: targetHrp);
+            TargetHunterRankPoints: targetHrp,
+            TownQuestsCleared: townQuestsCleared);
 
         return (dst, report);
     }
@@ -491,8 +512,13 @@ public static class Mh1ToMhgConverter
             return;
         }
 
+        byte donorGuides = dst[MhgItemBoxGuidesOffset];
         sourcePlaintext.Slice(sourceLayout.PrePouchBlockOffset, PrePouchBlockLength)
             .CopyTo(dst.AsSpan(targetLayout.PrePouchBlockOffset, PrePouchBlockLength));
+        if (targetLayout.Variant == SaveVariant.Mhg)
+        {
+            dst[MhgItemBoxGuidesOffset] = donorGuides;
+        }
     }
 
     private static (byte SourceHr, byte TargetHr, uint SourceHrp, uint TargetHrp) TransferHunterRankAndPoints(
@@ -551,6 +577,50 @@ public static class Mh1ToMhgConverter
         }
 
         return (sourceHr, importTargetHr, sourceHrp, sourceHrp);
+    }
+
+    private static int TransferTownQuestClears(
+        ReadOnlySpan<byte> sourcePlaintext,
+        MhSaveLayout sourceLayout,
+        byte[] dst,
+        MhSaveLayout targetLayout)
+    {
+        dst.AsSpan(targetLayout.PrePouchBlockOffset, QuestClearBitfieldBytes).Clear();
+
+        int cleared = 0;
+        for (int bit = 1; bit <= MaxImportedTownQuestBit; bit++)
+        {
+            if (ReadQuestClearBit(sourcePlaintext, sourceLayout.PrePouchBlockOffset, bit))
+            {
+                SetQuestClearBit(dst, targetLayout.PrePouchBlockOffset, bit);
+                cleared++;
+            }
+        }
+
+        if (ReadQuestClearBit(sourcePlaintext, sourceLayout.PrePouchBlockOffset, Mh1TownLaoShanQuestBit))
+        {
+            int targetLaoShanBit = targetLayout.Variant == SaveVariant.Mhg
+                ? MhgTownLaoShanQuestBit
+                : Mh1TownLaoShanQuestBit;
+            SetQuestClearBit(dst, targetLayout.PrePouchBlockOffset, targetLaoShanBit);
+            cleared++;
+        }
+
+        return cleared;
+    }
+
+    private static bool ReadQuestClearBit(ReadOnlySpan<byte> plaintext, int bitfieldOffset, int bitIndex)
+    {
+        int byteOffset = bitfieldOffset + (bitIndex >> 3);
+        int bitMask = 1 << (bitIndex & 7);
+        return (plaintext[byteOffset] & bitMask) != 0;
+    }
+
+    private static void SetQuestClearBit(Span<byte> plaintext, int bitfieldOffset, int bitIndex)
+    {
+        int byteOffset = bitfieldOffset + (bitIndex >> 3);
+        int bitMask = 1 << (bitIndex & 7);
+        plaintext[byteOffset] |= (byte)bitMask;
     }
 
     private static int ConvertShoutouts(

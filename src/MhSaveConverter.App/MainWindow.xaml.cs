@@ -631,6 +631,10 @@ public partial class MainWindow : Window
         {
             sb.AppendLine($"Hunter Rank: HR {r.SourceHunterRank} ({r.SourceHunterRankPoints:N0} HRP) -> HR {r.TargetHunterRank} ({r.TargetHunterRankPoints:N0} HRP)");
         }
+        if (r.TownQuestsCleared > 0)
+        {
+            sb.AppendLine($"Town Quests: {r.TownQuestsCleared} cleared (1*-3* carried over; Village reset)");
+        }
         sb.AppendLine($"Equipment: {r.EquipmentEntriesWritten}/{r.EquipmentEntriesRead}");
         sb.Append($"Items: {r.ItemBoxEntriesWritten}/{r.ItemBoxEntriesRead}");
 

@@ -522,6 +522,10 @@ static void PrintConversionReport(ConversionReport report, SaveVariant targetVar
     {
         Console.WriteLine($"  Hunter Rank: HR {report.SourceHunterRank} ({report.SourceHunterRankPoints:N0} HRP) -> HR {report.TargetHunterRank} ({report.TargetHunterRankPoints:N0} HRP)");
     }
+    if (report.TownQuestsCleared > 0)
+    {
+        Console.WriteLine($"  Town Quests: {report.TownQuestsCleared} cleared (1*-3* carried over; Village reset)");
+    }
     Console.WriteLine($"  Equipment:   {report.EquipmentEntriesWritten}/{report.EquipmentEntriesRead} written ({report.EquipmentEntriesFiltered} filtered)");
     Console.WriteLine($"  Item Box:    {report.ItemBoxEntriesWritten}/{report.ItemBoxEntriesRead} written ({report.ItemBoxEntriesFiltered} filtered)");
     Console.WriteLine($"  Shoutouts:   {report.ShoutoutsConverted} converted");

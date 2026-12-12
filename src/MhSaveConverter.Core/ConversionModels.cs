@@ -117,7 +117,8 @@ public sealed record ConversionReport(
     byte SourceHunterRank = 0,
     byte TargetHunterRank = 0,
     uint SourceHunterRankPoints = 0,
-    uint TargetHunterRankPoints = 0);
+    uint TargetHunterRankPoints = 0,
+    int TownQuestsCleared = 0);
 
 /// <summary>
 /// High-level conversion paths supported by the converter.

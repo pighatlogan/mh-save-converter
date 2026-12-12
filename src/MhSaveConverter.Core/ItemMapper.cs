@@ -6,6 +6,12 @@ namespace MhSaveConverter.Core;
 /// </summary>
 internal static class ItemMapper
 {
+    private readonly record struct KeptItemEntry(
+        int SourceSlot,
+        ushort SourceId,
+        ItemEntry Entry,
+        byte MaxStack);
+
     public static (int Read, int Written, int Filtered, ulong ZennyRefund) ConvertItemBox(
         ReadOnlySpan<byte> sourcePlaintext,
         MhSaveLayout sourceLayout,
@@ -17,11 +23,17 @@ internal static class ItemMapper
     {
         dst.AsSpan(targetLayout.ItemBoxOffset, targetLayout.ItemBoxCapacity * ItemEntry.SizeBytes).Clear();
 
+        int effectiveCapacity = targetLayout.Variant == SaveVariant.Mhg
+            ? Math.Min(targetLayout.ItemBoxCapacity, Mh1ToMhgConverter.GetUnlockedMhgItemBoxCapacity(dst))
+            : targetLayout.ItemBoxCapacity;
+
         int readCount = 0;
-        int writtenCount = 0;
         int filteredCount = 0;
         ulong zennyRefundTotal = 0;
+        var kept = new List<KeptItemEntry>();
 
+        // Pass 1: Filter invalid/promo items and convert Rarity 1-3 + overflow quantities to Zenny first,
+        // freeing box slots and removing empty gaps before compaction.
         for (int slot = 0; slot < sourceLayout.ItemBoxCapacity; slot++)
         {
             var entry = ItemEntry.Read(
@@ -43,7 +55,7 @@ internal static class ItemMapper
                 continue;
             }
 
-            if (!TryTransformItemForTarget("ItemBox", slot, entry, sourceLayout.Variant, options, unmapped, warnings, out ItemEntry mapped, out ulong slotRefund))
+            if (!TryTransformItemForTarget("ItemBox", slot, entry, sourceLayout.Variant, options, unmapped, warnings, out ItemEntry mapped, out byte maxStack, out ulong slotRefund))
             {
                 filteredCount++;
                 zennyRefundTotal += slotRefund;
@@ -51,20 +63,78 @@ internal static class ItemMapper
             }
 
             zennyRefundTotal += slotRefund;
+            kept.Add(new KeptItemEntry(slot, entry.Id, mapped, maxStack));
+        }
 
-            if (writtenCount >= targetLayout.ItemBoxCapacity)
-            {
-                filteredCount++;
-                unmapped.Add(new UnmappedEntry("ItemBox", slot, entry.Id, null, entry.Quantity, $"Exceeded {targetLayout.Variant} item box capacity"));
-                warnings.Add($"Dropped overflow item box slot {slot} (id=0x{entry.Id:X4}, qty={entry.Quantity}): exceeded {targetLayout.Variant} capacity of {targetLayout.ItemBoxCapacity} slots.");
-                continue;
-            }
+        // Pass 2: Smart-smoosh partial stacks of the same item up to MHG MaxStack to reclaim extra slots.
+        List<KeptItemEntry> compacted = targetLayout.Variant == SaveVariant.Mhg
+            ? CompactStacks(kept, warnings)
+            : kept;
 
-            mapped.Write(dst.AsSpan(targetLayout.ItemBoxOffset + writtenCount * ItemEntry.SizeBytes, ItemEntry.SizeBytes));
-            writtenCount++;
+        // Pass 3: Write compacted items up to the unlocked slot limit and delete any remaining overflow.
+        int writtenCount = Math.Min(compacted.Count, effectiveCapacity);
+        for (int targetSlot = 0; targetSlot < writtenCount; targetSlot++)
+        {
+            compacted[targetSlot].Entry.Write(
+                dst.AsSpan(targetLayout.ItemBoxOffset + targetSlot * ItemEntry.SizeBytes, ItemEntry.SizeBytes));
+        }
+
+        for (int overflowIdx = effectiveCapacity; overflowIdx < compacted.Count; overflowIdx++)
+        {
+            var overflow = compacted[overflowIdx];
+            filteredCount++;
+            unmapped.Add(new UnmappedEntry(
+                "ItemBox",
+                overflow.SourceSlot,
+                overflow.SourceId,
+                null,
+                overflow.Entry.Quantity,
+                $"Exceeded unlocked {targetLayout.Variant} item box capacity ({effectiveCapacity} slots)"));
+            warnings.Add(
+                $"Deleted overflow item box slot {overflow.SourceSlot} (id=0x{overflow.Entry.Id:X4}, qty={overflow.Entry.Quantity}): exceeded unlocked {targetLayout.Variant} capacity of {effectiveCapacity} slots.");
         }
 
         return (readCount, writtenCount, filteredCount, zennyRefundTotal);
+    }
+
+    private static List<KeptItemEntry> CompactStacks(List<KeptItemEntry> kept, List<string> warnings)
+    {
+        var compacted = new List<KeptItemEntry>(kept.Count);
+
+        foreach (var item in kept)
+        {
+            int stackCap = item.MaxStack == 255 ? ushort.MaxValue : Math.Max((int)item.MaxStack, 1);
+            int remaining = item.Entry.Quantity;
+
+            for (int i = 0; i < compacted.Count && remaining > 0; i++)
+            {
+                var existing = compacted[i];
+                if (existing.Entry.Id != item.Entry.Id || existing.Entry.Quantity >= stackCap)
+                {
+                    continue;
+                }
+
+                int space = stackCap - existing.Entry.Quantity;
+                int add = Math.Min(space, remaining);
+                compacted[i] = existing with
+                {
+                    Entry = existing.Entry with { Quantity = (ushort)(existing.Entry.Quantity + add) }
+                };
+                remaining -= add;
+            }
+
+            if (remaining > 0)
+            {
+                compacted.Add(item with { Entry = item.Entry with { Quantity = (ushort)remaining } });
+            }
+        }
+
+        if (compacted.Count < kept.Count)
+        {
+            warnings.Add($"Smart-compacted item box: merged {kept.Count - compacted.Count} partial stack(s) ({kept.Count} -> {compacted.Count} slots).");
+        }
+
+        return compacted;
     }
 
     public static ulong ConvertItemPouch(
@@ -94,7 +164,7 @@ internal static class ItemMapper
                 continue;
             }
 
-            if (!TryTransformItemForTarget("ItemPouch", slot, entry, sourceLayout.Variant, options, unmapped, warnings, out ItemEntry mapped, out ulong slotRefund))
+            if (!TryTransformItemForTarget("ItemPouch", slot, entry, sourceLayout.Variant, options, unmapped, warnings, out ItemEntry mapped, out _, out ulong slotRefund))
             {
                 zennyRefundTotal += slotRefund;
                 continue;
@@ -116,9 +186,11 @@ internal static class ItemMapper
         List<UnmappedEntry> unmapped,
         List<string> warnings,
         out ItemEntry mapped,
+        out byte maxStack,
         out ulong zennyRefund)
     {
         mapped = entry;
+        maxStack = 99;
         zennyRefund = 0;
 
         if (sourceVariant == SaveVariant.Mh1Na &&
@@ -157,8 +229,9 @@ internal static class ItemMapper
             return false;
         }
 
+        maxStack = info.MaxStack;
         ushort keptQty = entry.Quantity;
-        if (keptQty > info.MaxStack)
+        if (info.MaxStack != 255 && keptQty > info.MaxStack)
         {
             uint excess = (uint)(keptQty - info.MaxStack);
             zennyRefund = (ulong)excess * info.SellPrice * 2;

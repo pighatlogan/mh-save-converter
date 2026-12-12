@@ -754,6 +754,183 @@ RunTest("Hunter Rank and HRP carry over per official MHG Data Transfer rules acr
         "Expected offline report HR fields to be 0.");
 });
 
+RunTest("Town 1*-3* quest clears (bits 1..50 and Lao-Shan 101->140) carry over while Village and 4*+ remain reset", () =>
+{
+    static void SetBit(byte[] buf, int baseOff, int bit)
+        => buf[baseOff + (bit >> 3)] |= (byte)(1 << (bit & 7));
+
+    static bool GetBit(byte[] buf, int baseOff, int bit)
+        => (buf[baseOff + (bit >> 3)] & (1 << (bit & 7))) != 0;
+
+    byte[] PopulateQuestClears(byte[] plain, int bitfieldBase)
+    {
+        // Town 1*-3* bits 1..50
+        for (int b = 1; b <= 50; b++)
+        {
+            SetBit(plain, bitfieldBase, b);
+        }
+
+        // Town 4*+ bits 51..54 and 70 (must NOT carry over)
+        foreach (int b in new[] { 51, 52, 53, 54, 70 })
+        {
+            SetBit(plain, bitfieldBase, b);
+        }
+
+        // Town 3* Urgent Lao-Shan Lung (MH1 bit 101 -> MHG bit 140)
+        SetBit(plain, bitfieldBase, Mh1ToMhgConverter.Mh1TownLaoShanQuestBit);
+
+        // Village quests 131..140 (must NOT carry over; Village stays reset)
+        for (int b = 131; b <= 140; b++)
+        {
+            SetBit(plain, bitfieldBase, b);
+        }
+
+        return plain;
+    }
+
+    byte[] naPlain = new byte[SaveCipher.GetTotalBodyBytes(SaveVariant.Mh1Na)];
+    "Ridley327"u8.CopyTo(naPlain.AsSpan(Mh1ToMhgConverter.CharacterNameOffset));
+    naPlain[Mh1ToMhgConverter.NameTerminatorMarkerOffset] = Mh1ToMhgConverter.ExpectedNameTerminatorMarker;
+    PopulateQuestClears(naPlain, Mh1ToMhgConverter.Mh1NaPrePouchBlockOffset);
+
+    byte[] mhgDonor = new byte[SaveCipher.GetTotalBodyBytes(SaveVariant.Mhg)];
+    mhgDonor[Mh1ToMhgConverter.MhgPlaytimeFlagOffset] = 0x40;
+    byte[] jp1Donor = new byte[SaveCipher.GetTotalBodyBytes(SaveVariant.Mh1)];
+
+    // 1. Direct (Mh1Na -> Mhg): 51 Town quests carried over (bits 1..50 + MHG bit 140); bits 51..139 and 141..255 clear.
+    var (mhgOut, mhgReport) = Mh1ToMhgConverter.ConvertPlaintext(
+        naPlain,
+        SaveVariant.Mh1Na,
+        mhgDonor,
+        new Mh1ToMhgConversionOptions(TargetVariant: SaveVariant.Mhg));
+    Assert(mhgReport.TownQuestsCleared == 51,
+        $"Expected 51 Town quests cleared in Direct report, got {mhgReport.TownQuestsCleared}.");
+    for (int b = 0; b < 256; b++)
+    {
+        bool expected = (b >= 1 && b <= 50) || b == Mh1ToMhgConverter.MhgTownLaoShanQuestBit;
+        Assert(GetBit(mhgOut, Mh1ToMhgConverter.MhgPrePouchBlockOffset, b) == expected,
+            $"Direct MHG bit {b}: expected {expected}.");
+    }
+
+    // 2. Direct (Mh1 -> Mhg, sanitizeNaFlags == false): raw MH1 bits 51..54 and 131..135 do not leak into MHG.
+    byte[] jpSource = new byte[SaveCipher.GetTotalBodyBytes(SaveVariant.Mh1)];
+    "JPHunter"u8.CopyTo(jpSource.AsSpan(Mh1ToMhgConverter.CharacterNameOffset));
+    jpSource[Mh1ToMhgConverter.NameTerminatorMarkerOffset] = Mh1ToMhgConverter.ExpectedNameTerminatorMarker;
+    PopulateQuestClears(jpSource, Mh1ToMhgConverter.Mh1JpPrePouchBlockOffset);
+
+    var (jpToMhgOut, jpToMhgReport) = Mh1ToMhgConverter.ConvertPlaintext(
+        jpSource,
+        SaveVariant.Mh1,
+        mhgDonor,
+        new Mh1ToMhgConversionOptions(TargetVariant: SaveVariant.Mhg));
+    Assert(jpToMhgReport.TownQuestsCleared == 51,
+        $"Expected 51 Town quests cleared in JP->MHG report, got {jpToMhgReport.TownQuestsCleared}.");
+    for (int b = 0; b < 256; b++)
+    {
+        bool expected = (b >= 1 && b <= 50) || b == Mh1ToMhgConverter.MhgTownLaoShanQuestBit;
+        Assert(GetBit(jpToMhgOut, Mh1ToMhgConverter.MhgPrePouchBlockOffset, b) == expected,
+            $"JP->MHG bit {b}: expected {expected}.");
+    }
+
+    // 3. Import (Mh1Na -> Mh1): 51 Town quests carried over (bits 1..50 + MH1 bit 101); 4*+ and Village bits clear.
+    var (importOut, importReport) = Mh1ToMhgConverter.ConvertPlaintext(
+        naPlain,
+        SaveVariant.Mh1Na,
+        jp1Donor,
+        new Mh1ToMhgConversionOptions(TargetVariant: SaveVariant.Mh1));
+    Assert(importReport.TownQuestsCleared == 51,
+        $"Expected 51 Town quests cleared in Import report, got {importReport.TownQuestsCleared}.");
+    for (int b = 0; b < 256; b++)
+    {
+        bool expected = (b >= 1 && b <= 50) || b == Mh1ToMhgConverter.Mh1TownLaoShanQuestBit;
+        Assert(GetBit(importOut, Mh1ToMhgConverter.Mh1JpPrePouchBlockOffset, b) == expected,
+            $"Import JP MH1 bit {b}: expected {expected}.");
+    }
+});
+
+RunTest("Direct MHG item box sells Rarity 1-3 first, smart-smooshes stacks, and deletes overflow past unlocked pages", () =>
+{
+    byte[] guideProbe = new byte[SaveCipher.GetTotalBodyBytes(SaveVariant.Mhg)];
+    guideProbe[Mh1ToMhgConverter.MhgItemBoxGuidesOffset] = 0x00;
+    Assert(Mh1ToMhgConverter.GetUnlockedMhgItemBoxCapacity(guideProbe) == 100, "Expected 100 slots with no guides.");
+    guideProbe[Mh1ToMhgConverter.MhgItemBoxGuidesOffset] = 0x01;
+    Assert(Mh1ToMhgConverter.GetUnlockedMhgItemBoxCapacity(guideProbe) == 200, "Expected 200 slots with Organizer Guide.");
+    guideProbe[Mh1ToMhgConverter.MhgItemBoxGuidesOffset] = 0x02;
+    Assert(Mh1ToMhgConverter.GetUnlockedMhgItemBoxCapacity(guideProbe) == 200, "Expected 200 slots with Backpacker Guide.");
+    guideProbe[Mh1ToMhgConverter.MhgItemBoxGuidesOffset] = 0x03;
+    Assert(Mh1ToMhgConverter.GetUnlockedMhgItemBoxCapacity(guideProbe) == 300, "Expected 300 slots with both guides.");
+
+    byte[] naPlain = new byte[SaveCipher.GetTotalBodyBytes(SaveVariant.Mh1Na)];
+    "Smoosh"u8.CopyTo(naPlain.AsSpan(Mh1ToMhgConverter.CharacterNameOffset));
+    naPlain[Mh1ToMhgConverter.NameTerminatorMarkerOffset] = Mh1ToMhgConverter.ExpectedNameTerminatorMarker;
+
+    // 20 x Rarity 1 items (sold first -> 20 * 14z = 280z), plus empty gaps at slots 20..21 and 28..30.
+    for (int s = 0; s < 20; s++)
+    {
+        new ItemEntry(0x0001, 1).Write(naPlain.AsSpan(Mh1ToMhgConverter.Mh1NaItemBoxOffset + s * 4));
+    }
+
+    // 6 partial stacks of MH1 0x006A -> MHG 0x009C (Rarity 4, MaxStack 99): total 210 -> smooshes to 99, 99, 12 (3 slots).
+    ushort[] partialQtys = [40, 40, 40, 40, 40, 10];
+    for (int i = 0; i < partialQtys.Length; i++)
+    {
+        new ItemEntry(0x006A, partialQtys[i]).Write(naPlain.AsSpan(Mh1ToMhgConverter.Mh1NaItemBoxOffset + (22 + i) * 4));
+    }
+
+    // 100 non-stackable Rarity 5 items (MH1 0x0008 -> MHG 0x001C, MaxStack 1).
+    for (int i = 0; i < 100; i++)
+    {
+        new ItemEntry(0x0008, 1).Write(naPlain.AsSpan(Mh1ToMhgConverter.Mh1NaItemBoxOffset + (31 + i) * 4));
+    }
+
+    // 1. Fresh MHG donor (0x10EEF = 0x00 -> 100 unlocked slots):
+    // 126 read -> 20 sold -> 106 kept -> smooshed to 103 -> 100 written, 3 overflow deleted.
+    byte[] mhgFreshDonor = new byte[SaveCipher.GetTotalBodyBytes(SaveVariant.Mhg)];
+    mhgFreshDonor[Mh1ToMhgConverter.MhgPlaytimeFlagOffset] = 0x40;
+    var (freshOut, freshReport) = Mh1ToMhgConverter.ConvertPlaintext(
+        naPlain,
+        SaveVariant.Mh1Na,
+        mhgFreshDonor,
+        new Mh1ToMhgConversionOptions(TargetVariant: SaveVariant.Mhg));
+
+    Assert(freshReport.Zenny == 280, $"Expected 280z from 20 Rarity 1 items, got {freshReport.Zenny}.");
+    Assert(freshReport.ItemBoxEntriesRead == 126, $"Expected 126 read, got {freshReport.ItemBoxEntriesRead}.");
+    Assert(freshReport.ItemBoxEntriesWritten == 100, $"Expected 100 written (Page 1 cap), got {freshReport.ItemBoxEntriesWritten}.");
+    Assert(freshReport.ItemBoxEntriesFiltered == 23, $"Expected 23 filtered (20 sold + 3 overflow), got {freshReport.ItemBoxEntriesFiltered}.");
+    Assert(ItemEntry.Read(freshOut.AsSpan(Mh1ToMhgConverter.DefaultMhgItemBoxOffset + 0 * 4, 4)) == new ItemEntry(0x009C, 99),
+        "Expected slot 0 smooshed to 99.");
+    Assert(ItemEntry.Read(freshOut.AsSpan(Mh1ToMhgConverter.DefaultMhgItemBoxOffset + 1 * 4, 4)) == new ItemEntry(0x009C, 99),
+        "Expected slot 1 smooshed to 99.");
+    Assert(ItemEntry.Read(freshOut.AsSpan(Mh1ToMhgConverter.DefaultMhgItemBoxOffset + 2 * 4, 4)) == new ItemEntry(0x009C, 12),
+        "Expected slot 2 smooshed to remainder 12.");
+    Assert(ItemEntry.Read(freshOut.AsSpan(Mh1ToMhgConverter.DefaultMhgItemBoxOffset + 99 * 4, 4)) == new ItemEntry(0x001C, 1),
+        "Expected slot 99 populated.");
+    for (int s = 100; s < Mh1ToMhgConverter.MhgItemBoxCapacity; s++)
+    {
+        Assert(ItemEntry.Read(freshOut.AsSpan(Mh1ToMhgConverter.DefaultMhgItemBoxOffset + s * 4, 4)).IsEmpty,
+            $"Expected locked slot {s} to be empty.");
+    }
+    Assert(freshReport.Warnings.Any(w => w.Contains("Smart-compacted item box", StringComparison.Ordinal)),
+        "Expected smart-compaction summary note.");
+    Assert(freshReport.Warnings.Any(w => w.Contains("Deleted overflow item box slot", StringComparison.Ordinal)),
+        "Expected deleted overflow item warning.");
+
+    // 2. Donor with Organizer Guide (0x10EEF = 0x01 -> 200 unlocked slots): keeps all 103 smooshed slots.
+    byte[] mhgExpandedDonor = new byte[SaveCipher.GetTotalBodyBytes(SaveVariant.Mhg)];
+    mhgExpandedDonor[Mh1ToMhgConverter.MhgPlaytimeFlagOffset] = 0x40;
+    mhgExpandedDonor[Mh1ToMhgConverter.MhgItemBoxGuidesOffset] = 0x01;
+    var (expandedOut, expandedReport) = Mh1ToMhgConverter.ConvertPlaintext(
+        naPlain,
+        SaveVariant.Mh1Na,
+        mhgExpandedDonor,
+        new Mh1ToMhgConversionOptions(TargetVariant: SaveVariant.Mhg));
+
+    Assert(expandedReport.ItemBoxEntriesWritten == 103 && expandedReport.ItemBoxEntriesFiltered == 20,
+        $"Expected all 103 compacted slots kept with Organizer Guide, got {expandedReport.ItemBoxEntriesWritten}/{expandedReport.ItemBoxEntriesFiltered}.");
+    Assert(ItemEntry.Read(expandedOut.AsSpan(Mh1ToMhgConverter.DefaultMhgItemBoxOffset + 102 * 4, 4)) == new ItemEntry(0x001C, 1),
+        "Expected slot 102 populated on unlocked Page 2.");
+});
+
 Console.WriteLine($"All {passed} tests passed.");
 return 0;
 

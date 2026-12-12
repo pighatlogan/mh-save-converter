@@ -53,7 +53,7 @@ This document explains what every project, file, and module in `MhSaveConverter`
 - **`ItemMapper.cs`**
   - Converts the Item Box and Item Pouch:
     - Filters suspected NA-only promotional items (`>= 0x011A`) when `FilterNaPromotionalEntries` is enabled.
-    - In **Direct** mode (`SaveVariant.Mhg`), remaps MH1 item IDs to MHG IDs, converts Rarity 1–3 items into Zenny (`qty * sell_price * 2`), and caps Rarity 4+ items to `MaxStack` with excess refunded as Zenny.
+    - In **Direct** mode (`SaveVariant.Mhg`), remaps MH1 item IDs to MHG IDs, converts Rarity 1–3 items into Zenny (`qty * sell_price * 2`) first to free space, caps Rarity 4+ items to `MaxStack` with excess refunded as Zenny, smart-compacts gaps and partial stacks up to `MaxStack`, and deletes any remaining overflow beyond MHG's unlocked pages (`100` by default, `200`/`300` with Organizer/Backpacker Guides at `0x10EEF`).
     - In **Import** mode (`SaveVariant.Mh1`), preserves MH1 item IDs so MHG's in-game Data Transfer menu performs the remap and Zenny conversion.
 - **`Mh1ToMhgConverter.cs`**
   - Orchestrates the end-to-end plaintext and container conversion (`Convert`, `ConvertContainer`, `ConvertPlaintext`, `BuildTargetContainer`), including Shift-JIS character name/shoutout encoding and clean donor progression/flag sanitization.
@@ -83,9 +83,9 @@ Command-line entry point exposing:
         │      • ASCII -> Shift-JIS (name & shoutouts)
         │      • Hunter Rank: capped at HR 13 with MHG base HRP (`sub_main.bin @ 0x004FEC1C`) and online HR bit `0x10`
         │      • Equipment: keeps Dual Blades (`0x00EA..0x0102`) and removes GMR The Chrome Heart (`0x0103`)
-        │      • Items: removes Chrome Voucher (`0x011D`) & NA-only >= 0x011A, remaps 327 MH1->MHG IDs, converts Rarity 1–3 to Zenny (qty*sell*2),
-        │        keeps Rarity 4+ capped at MaxStack with overflow Zenny refund
-        │      • Flags: clean MHG donor quest/progression flags
+        │      • Items: removes Chrome Voucher (`0x011D`) & NA-only >= 0x011A, remaps 327 MH1->MHG IDs, converts Rarity 1–3 to Zenny (qty*sell*2) first,
+        │        keeps Rarity 4+ capped at MaxStack with overflow Zenny refund, smart-smooshes partial stacks, and deletes overflow past unlocked pages (100/200/300 via `0x10EEF`)
+        │      • Flags: clean MHG donor quest/progression flags, with 1★–3★ Town quest clears (bits `1..50` and `101 -> 140`) carried over so Town resets at 4★ and Village starts fresh
         │
         └─── [--mode import] ──▶ BISLPM-65495MH (JP MH1, for MHG Data Transfer)
                • ASCII -> Shift-JIS (name & shoutouts)
@@ -93,5 +93,5 @@ Command-line entry point exposing:
                • Equipment: omits MH1W-only gear (Dual Blades, Chrome Heart) to pass MHG's validator,
                  prioritizes equipped gear if >64 slots
                • Items: strips NA-only >= 0x011A; MHG Data Transfer handles remap & Zenny
-               • Flags: clean JP MH1 donor quest/progression flags
+               • Flags: clean JP MH1 donor flags, preserving 1★–3★ Town quest clears (`1..50` and `101`) with Village reset
 ```
