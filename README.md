@@ -11,6 +11,7 @@ Desktop app, CLI, and .NET 9 library for converting **North American *Monster Hu
 - Town progress is reset to 4★
 - Hunter Rank is reduced to HR 13 if above that rank
 - "GMR" The Chrome Heart and Chrome Voucher are removed from inventory and box
+- Items after slot 100 will be removed (there is some smart smooshing, but mostly they get deleted) 
 
 ## Two Conversion Paths
 
