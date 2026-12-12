@@ -1,0 +1,184 @@
+<Window x:Class="MhSaveConverter.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="MH Save Converter"
+        Icon="pack://application:,,,/Assets/app.ico"
+        MinWidth="470"
+        SizeToContent="WidthAndHeight"
+        ResizeMode="CanMinimize"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource {x:Static SystemColors.ControlBrushKey}}"
+        AllowDrop="True"
+        DragOver="Window_DragOver"
+        Drop="Window_Drop"
+        UseLayoutRounding="True">
+
+    <StackPanel Margin="16,10,16,14">
+        <!-- Spinning 3D PS2 Save Icons: MH1 -> MHG -->
+        <StackPanel Orientation="Horizontal"
+                    HorizontalAlignment="Center"
+                    Margin="0,0,0,4">
+            <Viewport3D Width="68" Height="68" IsHitTestVisible="False">
+                <Viewport3D.Camera>
+                    <PerspectiveCamera Position="0,0.9,6.8" LookDirection="0,-0.12,-1" UpDirection="0,1,0" FieldOfView="42" />
+                </Viewport3D.Camera>
+                <ModelVisual3D>
+                    <ModelVisual3D.Content>
+                        <Model3DGroup>
+                            <AmbientLight Color="#FFDCDCDC" />
+                            <DirectionalLight Color="#FFFFFFFF" Direction="-0.4,-0.5,-1" />
+                        </Model3DGroup>
+                    </ModelVisual3D.Content>
+                </ModelVisual3D>
+                <ModelVisual3D x:Name="Mh1IconVisual" />
+            </Viewport3D>
+
+            <Path Data="M 0,6 L 14,6 L 14,2 L 24,8.5 L 14,15 L 14,11 L 0,11 Z"
+                  Fill="{DynamicResource {x:Static SystemColors.ControlTextBrushKey}}"
+                  Width="24" Height="17"
+                  Margin="12,0"
+                  VerticalAlignment="Center" />
+
+            <Viewport3D Width="68" Height="68" IsHitTestVisible="False">
+                <Viewport3D.Camera>
+                    <PerspectiveCamera Position="0,0.9,6.8" LookDirection="0,-0.12,-1" UpDirection="0,1,0" FieldOfView="42" />
+                </Viewport3D.Camera>
+                <ModelVisual3D>
+                    <ModelVisual3D.Content>
+                        <Model3DGroup>
+                            <AmbientLight Color="#FFDCDCDC" />
+                            <DirectionalLight Color="#FFFFFFFF" Direction="-0.4,-0.5,-1" />
+                        </Model3DGroup>
+                    </ModelVisual3D.Content>
+                </ModelVisual3D>
+                <ModelVisual3D x:Name="MhgIconVisual" />
+            </Viewport3D>
+        </StackPanel>
+
+        <!-- Compact centered source hint (populated via drag-and-drop) -->
+        <StackPanel Orientation="Horizontal"
+                    HorizontalAlignment="Center"
+                    Margin="0,0,0,10">
+            <TextBlock x:Name="SourceHintText"
+                       VerticalAlignment="Center"
+                       FontSize="12"
+                       MaxWidth="320"
+                       TextTrimming="CharacterEllipsis"
+                       Text="Drop an MH1W save (.ps2 / .psu) or click below" />
+            <Button x:Name="ClearSourceButton"
+                    Content="Clear"
+                    Visibility="Collapsed"
+                    Click="ClearSourceButton_Click"
+                    Margin="8,0,0,0"
+                    Padding="8,1"
+                    FontSize="11" />
+        </StackPanel>
+
+        <!-- Button 1: Convert MH1W to MH1J (Import mode: Dual Blades -> No Dual Blades) -->
+        <Button x:Name="ConvertToMh1jButton"
+                Click="ConvertToMh1jButton_Click"
+                HorizontalContentAlignment="Center"
+                Padding="12,8"
+                Margin="0,0,0,8">
+            <StackPanel HorizontalAlignment="Center">
+                <TextBlock Text="Convert MH1W to MH1J"
+                           FontSize="14.5"
+                           FontWeight="SemiBold"
+                           TextAlignment="Center" />
+                <TextBlock Text="Converts MH1W to MH1J Save for MHG Data Transfer (omits W only Items)"
+                           FontSize="11"
+                           Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"
+                           TextAlignment="Center"
+                           Margin="0,1,0,5" />
+
+                <!-- [Dual Blades] -> [No Dual Blades] -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Image Source="pack://application:,,,/Assets/dual_blades.png"
+                           Width="20" Height="20"
+                           Stretch="Uniform"
+                           RenderOptions.BitmapScalingMode="HighQuality" />
+
+                    <Path Data="M 0,4.5 L 8,4.5 L 8,1.5 L 14,6 L 8,10.5 L 8,7.5 L 0,7.5 Z"
+                          Fill="{DynamicResource {x:Static SystemColors.ControlTextBrushKey}}"
+                          Width="14" Height="12"
+                          Margin="8,0"
+                          VerticalAlignment="Center" />
+
+                    <Grid Width="20" Height="20" VerticalAlignment="Center">
+                        <Image Source="pack://application:,,,/Assets/dual_blades.png"
+                               Margin="2"
+                               Stretch="Uniform"
+                               RenderOptions.BitmapScalingMode="HighQuality" />
+                        <Ellipse Stroke="#FFD91E18" StrokeThickness="2" />
+                        <Line X1="3.5" Y1="3.5" X2="16.5" Y2="16.5"
+                              Stroke="#FFD91E18"
+                              StrokeThickness="2"
+                              StrokeStartLineCap="Round"
+                              StrokeEndLineCap="Round" />
+                    </Grid>
+                </StackPanel>
+            </StackPanel>
+        </Button>
+
+        <!-- Button 2: Import MH1W direct to G (Direct mode: Dual Blades -> Dual Blades) -->
+        <Button x:Name="ImportDirectToGButton"
+                Click="ImportDirectToGButton_Click"
+                HorizontalContentAlignment="Center"
+                Padding="12,8">
+            <StackPanel HorizontalAlignment="Center">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                    <TextBlock Text="Import MH1W direct to "
+                               FontSize="14.5"
+                               FontWeight="SemiBold"
+                               VerticalAlignment="Center" />
+                    <Image Source="pack://application:,,,/Assets/mhg_g.png"
+                           Height="18"
+                           Stretch="Uniform"
+                           VerticalAlignment="Center"
+                           RenderOptions.BitmapScalingMode="HighQuality" />
+                </StackPanel>
+                <TextBlock Text="Direct Monster Hunter G save (keeps Dual Blades &amp; G-Blade)"
+                           FontSize="11"
+                           Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"
+                           TextAlignment="Center"
+                           Margin="0,1,0,5" />
+
+                <!-- [Dual Blades] -> [Dual Blades] -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Image Source="pack://application:,,,/Assets/dual_blades.png"
+                           Width="20" Height="20"
+                           Stretch="Uniform"
+                           RenderOptions.BitmapScalingMode="HighQuality" />
+
+                    <Path Data="M 0,4.5 L 8,4.5 L 8,1.5 L 14,6 L 8,10.5 L 8,7.5 L 0,7.5 Z"
+                          Fill="{DynamicResource {x:Static SystemColors.ControlTextBrushKey}}"
+                          Width="14" Height="12"
+                          Margin="8,0"
+                          VerticalAlignment="Center" />
+
+                    <Image Source="pack://application:,,,/Assets/dual_blades.png"
+                           Width="20" Height="20"
+                           Stretch="Uniform"
+                           RenderOptions.BitmapScalingMode="HighQuality" />
+                </StackPanel>
+            </StackPanel>
+        </Button>
+
+        <!-- Compact bottom status area (hidden until used) -->
+        <StackPanel x:Name="StatusPanel"
+                    Visibility="Collapsed"
+                    Margin="0,10,0,0">
+            <TextBlock x:Name="StatusHeaderText"
+                       FontSize="12.5"
+                       FontWeight="Bold"
+                       Foreground="#FF0000FF"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap" />
+            <TextBlock x:Name="StatusDetailsText"
+                       Margin="0,3,0,0"
+                       FontSize="11"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap" />
+        </StackPanel>
+    </StackPanel>
+</Window>

@@ -1,4 +1,4 @@
-namespace MhSaveConverter.Core;
+﻿namespace MhSaveConverter.Core;
 
 /// <summary>
 /// Detected container or file format for a Monster Hunter PS2 save input.
@@ -88,7 +88,7 @@ public static class SaveInputReader
                 sourceDescription: fileNameHint ?? ".psu archive");
         }
 
-        if (data.Length >= SaveHeader.HeaderSizeBytes && SaveCrypto.ReadHeader(data).HasValidConstants)
+        if (data.Length >= SaveHeader.HeaderSizeBytes && SaveCipher.ReadHeader(data).HasValidConstants)
         {
             return new LoadedSaveInput(
                 Format: SaveInputFormat.RawPayload,
@@ -154,7 +154,7 @@ public static class SaveInputReader
     {
         return Ps2MemoryCard.IsMemoryCardData(data) ||
                PsuArchive.IsPsuData(data) ||
-               (data.Length >= SaveHeader.HeaderSizeBytes && SaveCrypto.ReadHeader(data).HasValidConstants);
+               (data.Length >= SaveHeader.HeaderSizeBytes && SaveCipher.ReadHeader(data).HasValidConstants);
     }
 
     private static LoadedSaveInput LoadFromDirectory(
@@ -279,7 +279,7 @@ public static class SaveInputReader
                 continue;
             }
 
-            var header = SaveCrypto.ReadHeader(file.Data);
+            var header = SaveCipher.ReadHeader(file.Data);
             if (!header.HasValidConstants)
             {
                 continue;
@@ -287,19 +287,19 @@ public static class SaveInputReader
 
             if (variantHint.HasValue)
             {
-                int minBytes = SaveHeader.HeaderSizeBytes + SaveCrypto.GetTotalBodyBytes(variantHint.Value);
+                int minBytes = SaveHeader.HeaderSizeBytes + SaveCipher.GetTotalBodyBytes(variantHint.Value);
                 if (file.Data.Length < minBytes)
                 {
                     continue;
                 }
 
-                var detected = SaveCrypto.DetectVariant(file.Data, file.Name);
+                var detected = SaveCipher.DetectVariant(file.Data, file.Name);
                 if (detected == SaveVariant.Unknown || detected == variantHint.Value)
                 {
                     return file;
                 }
             }
-            else if (SaveCrypto.DetectVariant(file.Data, file.Name) != SaveVariant.Unknown)
+            else if (SaveCipher.DetectVariant(file.Data, file.Name) != SaveVariant.Unknown)
             {
                 return file;
             }

@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>MhSaveConverter.App</AssemblyName>
+    <RootNamespace>MhSaveConverter.App</RootNamespace>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MhSaveConverter.Core\MhSaveConverter.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\app.ico" />
+    <Resource Include="Assets\dual_blades.png" />
+    <Resource Include="Assets\mhg_g.png" />
+    <Resource Include="Assets\icon00.ico.obj" />
+    <Resource Include="Assets\icon00.ico.png" />
+    <Resource Include="Assets\icon00.ico.anim" />
+    <Resource Include="Assets\mhg_icon\icon00.ico.obj" />
+    <Resource Include="Assets\mhg_icon\icon00.ico.png" />
+  </ItemGroup>
+
+</Project>

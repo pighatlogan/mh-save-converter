@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using MhSaveConverter.Core;
 
 Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
@@ -20,6 +20,7 @@ try
         "decrypt" => RunDecrypt(args[1..]),
         "encrypt" => RunEncrypt(args[1..]),
         "extract" => RunExtract(args[1..]),
+        "inject" => RunInject(args[1..]),
         "convert" => RunConvert(args[1..]),
         "diff" => RunDiff(args[1..]),
         _ => PrintUnknownCommand(command)
@@ -49,6 +50,7 @@ static void PrintUsage()
           decrypt <save-input> <out-plaintext.bin> [--variant mh1|mh1na|mhg] [--save <name>]
           encrypt <plaintext.bin> <out-save-file> --variant mh1|mh1na|mhg [--key 0x1234]
           extract <save-input> <out-file> [--variant mh1|mh1na|mhg] [--save <name>]
+          inject <save-input> <out-card.ps2> [--variant mh1|mh1na|mhg] [--save <name>]
           convert <mh1-input> <out-path> [--mode direct|import] [--target mhg|mh1jp] [--template <donor>] [--save <name>] [--template-save <name>] [--variant mh1|mh1na] [--key 0x7900] [--keep-na-promo] [--clear-pouch] [--block-equip type:id]
           diff <input-a> <input-b> [--variant-a mh1|mh1na|mhg] [--variant-b mh1|mh1na|mhg] [--save-a <name>] [--save-b <name>]
 
@@ -80,12 +82,12 @@ static int RunList(string[] args)
         string mhInfo = "";
         foreach (var file in container.Files)
         {
-            if (file.Data.Length >= SaveHeader.HeaderSizeBytes && SaveCrypto.ReadHeader(file.Data).HasValidConstants)
+            if (file.Data.Length >= SaveHeader.HeaderSizeBytes && SaveCipher.ReadHeader(file.Data).HasValidConstants)
             {
-                var variant = SaveCrypto.DetectVariant(file.Data, file.Name);
+                var variant = SaveCipher.DetectVariant(file.Data, file.Name);
                 if (variant != SaveVariant.Unknown)
                 {
-                    var dec = SaveCrypto.Decrypt(file.Data, variant, file.Name);
+                    var dec = SaveCipher.Decrypt(file.Data, variant, file.Name);
                     mhInfo = $" [{variant}, payload={file.Name}, checksum={(dec.ChecksumValid ? "VALID" : "MISMATCH")}]";
                     break;
                 }
@@ -111,7 +113,7 @@ static int RunInspect(string[] args)
     string? saveSelector = ParseOptionalString(args[1..], "--save");
 
     var loaded = SaveInputReader.Load(path, variantOverride, saveSelector);
-    var decrypted = SaveCrypto.Decrypt(loaded.EncryptedPayload, variantOverride, loaded.PayloadFileName);
+    var decrypted = SaveCipher.Decrypt(loaded.EncryptedPayload, variantOverride, loaded.PayloadFileName);
 
     Console.WriteLine($"Input:             {path}");
     Console.WriteLine($"Input format:      {loaded.Format}");
@@ -148,7 +150,7 @@ static int RunDecrypt(string[] args)
     string? saveSelector = ParseOptionalString(args[2..], "--save");
 
     var loaded = SaveInputReader.Load(inputPath, variantOverride, saveSelector);
-    var decrypted = SaveCrypto.Decrypt(loaded.EncryptedPayload, variantOverride, loaded.PayloadFileName);
+    var decrypted = SaveCipher.Decrypt(loaded.EncryptedPayload, variantOverride, loaded.PayloadFileName);
     File.WriteAllBytes(outputPath, decrypted.PlaintextBody);
 
     Console.WriteLine($"Decrypted {decrypted.Variant} payload from {loaded.Format} ({decrypted.PlaintextBody.Length} bytes) -> {outputPath}");
@@ -211,10 +213,45 @@ static int RunEncrypt(string[] args)
         return 1;
     }
 
-    byte[] encrypted = SaveCrypto.Encrypt(plaintext, resolvedVariant, key);
+    byte[] encrypted = SaveCipher.Encrypt(plaintext, resolvedVariant, key);
     File.WriteAllBytes(outputPath, encrypted);
-    ushort checksum = SaveCrypto.ComputeChecksum(plaintext);
+    ushort checksum = SaveCipher.ComputeChecksum(plaintext);
     Console.WriteLine($"Encrypted {resolvedVariant} payload -> {outputPath} (key=0x{key:X4}, checksum=0x{checksum:X4})");
+    return 0;
+}
+
+static int RunInject(string[] args)
+{
+    if (args.Length < 2)
+    {
+        Console.Error.WriteLine("Usage: inject <save-input> <out-card.ps2> [--variant mh1|mh1na|mhg] [--save <name>]");
+        return 1;
+    }
+
+    string inputPath = args[0];
+    string cardPath = args[1];
+    SaveVariant? variantOverride = ParseOptionalVariant(args[2..], "--variant");
+    string? saveSelector = ParseOptionalString(args[2..], "--save");
+
+    var loaded = SaveInputReader.Load(inputPath, variantOverride, saveSelector);
+    if (loaded.Container is null)
+    {
+        throw new InvalidDataException("Injecting into a .ps2/.mcd card requires a container input (.psu/.ps2/dir).");
+    }
+
+    if (!File.Exists(cardPath))
+    {
+        throw new FileNotFoundException($"Target memory card '{cardPath}' does not exist.", cardPath);
+    }
+
+    string backupPath = cardPath + ".bak";
+    File.Copy(cardPath, backupPath, overwrite: true);
+    Console.WriteLine($"Backup created: {backupPath}");
+
+    byte[] cardBytes = File.ReadAllBytes(cardPath);
+    byte[] updatedCard = Ps2MemoryCardWriter.WriteSaveContainer(cardBytes, loaded.Container, overwriteExisting: true);
+    File.WriteAllBytes(cardPath, updatedCard);
+    Console.WriteLine($"Injected '{loaded.Container.DirectoryName}' ({loaded.Container.Files.Count} files) -> {cardPath}");
     return 0;
 }
 
@@ -241,14 +278,14 @@ static int RunConvert(string[] args)
     var blockedEquipment = ParseBlockedEquipment(flags, "--block-equip");
 
     var sourceLoaded = LoadMh1Source(inputPath, sourceVariantOverride, saveSelector);
-    var sourceDecrypted = SaveCrypto.Decrypt(sourceLoaded.EncryptedPayload, sourceVariantOverride, sourceLoaded.PayloadFileName);
+    var sourceDecrypted = SaveCipher.Decrypt(sourceLoaded.EncryptedPayload, sourceVariantOverride, sourceLoaded.PayloadFileName);
     if (sourceDecrypted.Variant is not (SaveVariant.Mh1 or SaveVariant.Mh1Na))
     {
         throw new InvalidDataException($"Source save must be MH1 or MH1-NA, got {sourceDecrypted.Variant}.");
     }
 
     var donorLoaded = LoadDonor(templatePath, targetVariant, inputPath, outputPath, templateSaveSelector);
-    var donorDecrypted = SaveCrypto.Decrypt(donorLoaded.EncryptedPayload, targetVariant, donorLoaded.PayloadFileName);
+    var donorDecrypted = SaveCipher.Decrypt(donorLoaded.EncryptedPayload, targetVariant, donorLoaded.PayloadFileName);
     var (defaultDirName, defaultPayloadName) = targetVariant == SaveVariant.Mh1
         ? (Mh1ToMhgConverter.Mh1JpDirectoryName, Mh1ToMhgConverter.Mh1JpPayloadFileName)
         : (Mh1ToMhgConverter.MhgDirectoryName, Mh1ToMhgConverter.MhgPayloadFileName);
@@ -335,9 +372,9 @@ static LoadedSaveInput LoadMh1Source(string inputPath, SaveVariant? variantOverr
     {
         foreach (var file in container.Files)
         {
-            if (file.Data.Length >= SaveHeader.HeaderSizeBytes && SaveCrypto.ReadHeader(file.Data).HasValidConstants)
+            if (file.Data.Length >= SaveHeader.HeaderSizeBytes && SaveCipher.ReadHeader(file.Data).HasValidConstants)
             {
-                var v = SaveCrypto.DetectVariant(file.Data, file.Name);
+                var v = SaveCipher.DetectVariant(file.Data, file.Name);
                 if (v is SaveVariant.Mh1 or SaveVariant.Mh1Na)
                 {
                     mh1Candidates.Add((container, v));
@@ -561,14 +598,14 @@ static byte[] LoadAsPlaintext(string path, SaveVariant? variantOverride, string?
     if (Directory.Exists(path))
     {
         var loaded = SaveInputReader.Load(path, variantOverride, saveSelector);
-        return SaveCrypto.Decrypt(loaded.EncryptedPayload, variantOverride, loaded.PayloadFileName).PlaintextBody;
+        return SaveCipher.Decrypt(loaded.EncryptedPayload, variantOverride, loaded.PayloadFileName).PlaintextBody;
     }
 
     byte[] raw = File.ReadAllBytes(path);
     if (SaveInputReader.IsSupportedSaveData(raw))
     {
         var loaded = SaveInputReader.LoadFromBytes(raw, Path.GetFileName(path), variantOverride, saveSelector);
-        return SaveCrypto.Decrypt(loaded.EncryptedPayload, variantOverride, loaded.PayloadFileName).PlaintextBody;
+        return SaveCipher.Decrypt(loaded.EncryptedPayload, variantOverride, loaded.PayloadFileName).PlaintextBody;
     }
 
     return raw;
@@ -608,17 +645,17 @@ static void PrintNonZeroRanges(ReadOnlySpan<byte> data)
 
 static SaveVariant GuessVariantFromPlaintextLength(int length)
 {
-    if (length == SaveCrypto.GetTotalBodyBytes(SaveVariant.Mh1))
+    if (length == SaveCipher.GetTotalBodyBytes(SaveVariant.Mh1))
     {
         return SaveVariant.Mh1;
     }
 
-    if (length == SaveCrypto.GetTotalBodyBytes(SaveVariant.Mh1Na))
+    if (length == SaveCipher.GetTotalBodyBytes(SaveVariant.Mh1Na))
     {
         return SaveVariant.Mh1Na;
     }
 
-    if (length == SaveCrypto.GetTotalBodyBytes(SaveVariant.Mhg))
+    if (length == SaveCipher.GetTotalBodyBytes(SaveVariant.Mhg))
     {
         return SaveVariant.Mhg;
     }

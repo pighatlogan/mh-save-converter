@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+﻿using System.Buffers.Binary;
 
 namespace MhSaveConverter.Core;
 
@@ -43,7 +43,7 @@ public sealed record DecryptedSave(
 /// <summary>
 /// Encryption, decryption, and checksum operations for PS2 Monster Hunter 1 and Monster Hunter G save payloads.
 /// </summary>
-public static class SaveCrypto
+public static class SaveCipher
 {
     public const int Mh1BodyWords = 0x8A20;
     public const int Mh1NaBodyWords = 0x8DBC;
