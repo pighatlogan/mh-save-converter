@@ -627,6 +627,10 @@ public partial class MainWindow : Window
         sb.AppendLine($"Output: {outputPath}{(isMemoryCardOutput ? " (backup created as .bak)" : string.Empty)}");
         sb.AppendLine($"Character: {r.SourceCharacterName} -> {r.TargetCharacterName}");
         sb.AppendLine($"Zenny: {r.Zenny:N0}z");
+        if (r.SourceHunterRank > 0 || r.TargetHunterRank > 0 || r.SourceHunterRankPoints > 0 || r.TargetHunterRankPoints > 0)
+        {
+            sb.AppendLine($"Hunter Rank: HR {r.SourceHunterRank} ({r.SourceHunterRankPoints:N0} HRP) -> HR {r.TargetHunterRank} ({r.TargetHunterRankPoints:N0} HRP)");
+        }
         sb.AppendLine($"Equipment: {r.EquipmentEntriesWritten}/{r.EquipmentEntriesRead}");
         sb.Append($"Items: {r.ItemBoxEntriesWritten}/{r.ItemBoxEntriesRead}");
 

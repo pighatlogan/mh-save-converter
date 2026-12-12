@@ -46,6 +46,9 @@ public static class Mh1ToMhgConverter
     public const int NameTerminatorMarkerOffset = 0x10273;
     public const byte ExpectedNameTerminatorMarker = 0x7D;
 
+    /// <summary>Hunter Rank Points (uint32 LE) at 0x10274..0x10277.</summary>
+    public const int HunterRankPointsOffset = 0x10274;
+
     /// <summary>Zenny (uint32 LE) at 0x10278..0x1027B.</summary>
     public const int ZennyOffset = 0x10278;
 
@@ -53,6 +56,9 @@ public static class Mh1ToMhgConverter
     public const int PlaytimeOffset = 0x1027C;
     public const int PlaytimeLength = 3;
     public const int MhgPlaytimeFlagOffset = 0x1027F;
+
+    /// <summary>Bit 4 (0x10) of byte 0x1027C indicates online/Hunter Rank data is active (checked by MHG SLPM_658.69 @ 0x0022AA2C).</summary>
+    public const byte OnlineHunterRankFlagMask = 0x10;
 
     /// <summary>Progression / unlock flags at 0x10280..0x1029B (28 bytes).</summary>
     public const int QuestFlagsOffset = 0x10280;
@@ -76,6 +82,7 @@ public static class Mh1ToMhgConverter
 
     public const int Mh1JpPrePouchBlockOffset = 0x105AC;
     public const int Mh1JpPlaytimeSecondsOffset = 0x105CC;
+    public const int Mh1JpHunterRankOffset = 0x105D3;
     public const int Mh1JpItemPouchOffset = 0x105D4;
     public const int Mh1JpEquippedWeaponOffset = 0x10624;
     public const int Mh1JpEquippedArmorIdsOffset = 0x1062A;
@@ -86,6 +93,8 @@ public static class Mh1ToMhgConverter
     public const int PrePouchBlockLength = 0x102;
     public const int Mh1NaPlaytimeSecondsOffset = 0x10834;
     public const int MhgPlaytimeSecondsOffset = 0x10E74;
+    public const int Mh1NaHunterRankOffset = 0x1083B;
+    public const int MhgHunterRankOffset = 0x10E7B;
     public const int Mh1NaItemPouchOffset = 0x1083C;
     public const int MhgItemPouchOffset = 0x10E7C;
     public const int ItemPouchCapacity = 20;
@@ -119,6 +128,9 @@ public static class Mh1ToMhgConverter
     /// <summary>NA MH1 promotional / unmapped item IDs start at 0x011A.</summary>
     public const ushort MinSuspectedNaPromotionalItemId = 0x011A;
 
+    /// <summary>NA MH1 event item "Chrome Voucher" (0x011D), removed from both item box and pouch.</summary>
+    public const ushort NaChromeVoucherItemId = 0x011D;
+
     // Verified JP MH1 (SLPM-65495) equipment ID bounds enforced by MHG Data Transfer (select.bin @ 0x00549D00).
     public const ushort Mh1JpMaxLegsId = 0x0043;
     public const ushort Mh1JpMaxHeadId = 0x004A;
@@ -128,11 +140,10 @@ public static class Mh1ToMhgConverter
     public const ushort Mh1JpMaxMeleeWeaponId = 0x00E9;
     public const ushort Mh1JpMaxBowgunId = 0x0019;
 
-    // MH1W (SLUS-20896) exclusive weapon IDs relative to JP MH1 (verified against MHG sub_main.bin tables).
+    // MH1W (SLUS-20896) exclusive weapon IDs relative to JP MH1 (Dual Blades are kept in MHG; GMR The Chrome Heart is removed).
     public const ushort MinNaDualBladesWeaponId = 0x00EA;
     public const ushort MaxNaDualBladesWeaponId = 0x0102;
     public const ushort NaGmrChromeHeartWeaponId = 0x0103;
-    public const ushort MhgGBladeWeaponId = 0x0103;
 
     private static readonly Encoding ShiftJisEncoding;
 
@@ -322,7 +333,7 @@ public static class Mh1ToMhgConverter
         // 4. Pre-pouch block (playtime seconds, item pouch, equipped stats).
         if (options.CopyPostBoxBlock)
         {
-            CopyPrePouchState(sourcePlaintext, sourceLayout, mhgDonorPlaintext, dst, targetLayout, sanitizeNaFlags);
+            CopyPrePouchState(sourcePlaintext, sourceLayout, dst, targetLayout, sanitizeNaFlags);
 
             if (options.ClearItemPouch)
             {
@@ -341,6 +352,15 @@ public static class Mh1ToMhgConverter
                     warnings);
             }
         }
+
+        // 4b. Hunter Rank & Hunter Rank Points (matching MHG Data Transfer).
+        var (sourceHr, targetHr, sourceHrp, targetHrp) = TransferHunterRankAndPoints(
+            sourcePlaintext,
+            sourceLayout,
+            mhgDonorPlaintext,
+            dst,
+            targetLayout,
+            warnings);
 
         if (totalZennyRefund > 0)
         {
@@ -377,7 +397,11 @@ public static class Mh1ToMhgConverter
             ItemBoxEntriesFiltered: itemFiltered,
             ShoutoutsConverted: shoutoutsConverted,
             UnmappedEntries: unmapped,
-            Warnings: warnings);
+            Warnings: warnings,
+            SourceHunterRank: sourceHr,
+            TargetHunterRank: targetHr,
+            SourceHunterRankPoints: sourceHrp,
+            TargetHunterRankPoints: targetHrp);
 
         return (dst, report);
     }
@@ -448,7 +472,6 @@ public static class Mh1ToMhgConverter
     private static void CopyPrePouchState(
         ReadOnlySpan<byte> sourcePlaintext,
         MhSaveLayout sourceLayout,
-        ReadOnlySpan<byte> donorPlaintext,
         byte[] dst,
         MhSaveLayout targetLayout,
         bool sanitizeNaFlags)
@@ -456,7 +479,7 @@ public static class Mh1ToMhgConverter
         if (sanitizeNaFlags)
         {
             // Copy only known compatible pre-pouch slices (playtime seconds + equipped gear/stats),
-            // preserving clean donor unknown counters and region flags.
+            // preserving clean donor unknown counters and Hunter Rank (handled separately).
             const int PlaytimeRelOffset = 0x20;
             const int EquippedStatsRelOffset = 0x78;
             const int EquippedStatsLength = 0x24;
@@ -470,14 +493,64 @@ public static class Mh1ToMhgConverter
 
         sourcePlaintext.Slice(sourceLayout.PrePouchBlockOffset, PrePouchBlockLength)
             .CopyTo(dst.AsSpan(targetLayout.PrePouchBlockOffset, PrePouchBlockLength));
+    }
 
-        // Preserve the donor's non-zero pre-pouch region flag (+0x27: 0x105D3 in JP MH1, 0x10E7B in MHG).
-        const int PrePouchRegionFlagOffset = 0x27;
-        byte donorPrePouchFlag = donorPlaintext[targetLayout.PrePouchBlockOffset + PrePouchRegionFlagOffset];
-        if (donorPrePouchFlag != 0)
+    private static (byte SourceHr, byte TargetHr, uint SourceHrp, uint TargetHrp) TransferHunterRankAndPoints(
+        ReadOnlySpan<byte> sourcePlaintext,
+        MhSaveLayout sourceLayout,
+        ReadOnlySpan<byte> donorPlaintext,
+        byte[] dst,
+        MhSaveLayout targetLayout,
+        List<string> warnings)
+    {
+        byte sourceHr = sourcePlaintext[sourceLayout.HunterRankOffset];
+        uint sourceHrp = BinaryPrimitives.ReadUInt32LittleEndian(sourcePlaintext.Slice(HunterRankPointsOffset, 4));
+        bool sourceHasOnlineHrFlag = (sourcePlaintext[PlaytimeOffset] & OnlineHunterRankFlagMask) != 0;
+
+        if (sourceHr == 0 && sourceHrp == 0 && !sourceHasOnlineHrFlag)
         {
-            dst[targetLayout.PrePouchBlockOffset + PrePouchRegionFlagOffset] = donorPrePouchFlag;
+            // Offline-only source save: preserve donor's initial HR byte and keep HRP/online bit cleared.
+            dst[targetLayout.HunterRankOffset] = donorPlaintext[targetLayout.HunterRankOffset];
+            dst.AsSpan(HunterRankPointsOffset, 4).Clear();
+            return (0, 0, 0, 0);
         }
+
+        if (targetLayout.Variant == SaveVariant.Mhg)
+        {
+            var (targetHr, targetHrp) = MhgTransferTable.ComputeImportedHunterRank(sourceHr);
+            dst[targetLayout.HunterRankOffset] = targetHr;
+            BinaryPrimitives.WriteUInt32LittleEndian(dst.AsSpan(HunterRankPointsOffset, 4), targetHrp);
+
+            if (sourceHasOnlineHrFlag || targetHr > 1)
+            {
+                dst[PlaytimeOffset] |= OnlineHunterRankFlagMask;
+            }
+
+            if (sourceHr > MhgTransferTable.MaxImportedHunterRank)
+            {
+                warnings.Add(
+                    $"MHG Data Transfer caps imported Hunter Rank at HR {targetHr} (HR {sourceHr} / {sourceHrp:N0} HRP -> HR {targetHr} / {targetHrp:N0} HRP).");
+            }
+            else if (targetHr > 0 && sourceHrp != targetHrp)
+            {
+                warnings.Add(
+                    $"MHG Data Transfer set Hunter Rank to HR {targetHr} with base MHG HRP ({sourceHrp:N0} -> {targetHrp:N0} HRP).");
+            }
+
+            return (sourceHr, targetHr, sourceHrp, targetHrp);
+        }
+
+        // JP MH1 import target: preserve MH1 HR & HRP so MHG's Data Transfer menu performs the official cap/HRP conversion.
+        byte importTargetHr = sourceHr > 0 ? sourceHr : donorPlaintext[targetLayout.HunterRankOffset];
+        dst[targetLayout.HunterRankOffset] = importTargetHr;
+        BinaryPrimitives.WriteUInt32LittleEndian(dst.AsSpan(HunterRankPointsOffset, 4), sourceHrp);
+
+        if (sourceHasOnlineHrFlag || sourceHr > 1)
+        {
+            dst[PlaytimeOffset] |= OnlineHunterRankFlagMask;
+        }
+
+        return (sourceHr, importTargetHr, sourceHrp, sourceHrp);
     }
 
     private static int ConvertShoutouts(

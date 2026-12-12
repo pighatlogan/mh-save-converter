@@ -46,9 +46,10 @@ This document explains what every project, file, and module in `MhSaveConverter`
     - 327-entry MH1 item ID → MHG item ID remap table.
     - 523-entry MHG item metadata table (`Rarity`, `MaxStack`, `SellPrice`).
     - Rarity 1–3 (and blacklisted items `139` Special Mushroom / `178` Goldenfish) → Zenny conversion rule (`qty * sell_price * 2`, capped at `9,999,999z`).
+    - MHG Hunter Rank base HRP table (`sub_main.bin @ 0x004FEC1C`), capping imported MH1 Hunter Rank at HR 13 (`26,800` HRP).
 - **`EquipmentMapper.cs`**
   - Converts the Equipment Box and active equipped weapon/armor references (`0x10ECC` / `0x10ED2` / `0x10F56` in MHG; `0x10624` / `0x1062A` / `0x106AE` in JP MH1).
-  - Handles equipped-gear overflow prioritization when shrinking 100 slots (NA MH1) → 64 slots (JP MH1), equipped weapon fallback if a weapon is filtered, and NA-only equipment rules (preserving Dual Blades `0x00EA..0x0102` and mapping GMR Chrome Heart `0x0103` → G-Blade `0x0103` in Direct mode, while omitting them in Import mode).
+  - Handles equipped-gear overflow prioritization when shrinking 100 slots (NA MH1) → 64 slots (JP MH1), equipped weapon fallback if a weapon is filtered, and NA-only equipment rules (preserving Dual Blades `0x00EA..0x0102` in Direct mode, while removing GMR The Chrome Heart `0x0103` in both modes and omitting Dual Blades in Import mode).
 - **`ItemMapper.cs`**
   - Converts the Item Box and Item Pouch:
     - Filters suspected NA-only promotional items (`>= 0x011A`) when `FilterNaPromotionalEntries` is enabled.
@@ -80,13 +81,15 @@ Command-line entry point exposing:
         │
         ├─── [--mode direct] ──▶ BISLPM-65869MHG (Monster Hunter G)
         │      • ASCII -> Shift-JIS (name & shoutouts)
-        │      • Equipment: keeps all valid gear (incl. Dual Blades & G-Blade 0x0103)
-        │      • Items: remaps 327 MH1->MHG IDs, converts Rarity 1–3 to Zenny (qty*sell*2),
+        │      • Hunter Rank: capped at HR 13 with MHG base HRP (`sub_main.bin @ 0x004FEC1C`) and online HR bit `0x10`
+        │      • Equipment: keeps Dual Blades (`0x00EA..0x0102`) and removes GMR The Chrome Heart (`0x0103`)
+        │      • Items: removes Chrome Voucher (`0x011D`) & NA-only >= 0x011A, remaps 327 MH1->MHG IDs, converts Rarity 1–3 to Zenny (qty*sell*2),
         │        keeps Rarity 4+ capped at MaxStack with overflow Zenny refund
         │      • Flags: clean MHG donor quest/progression flags
         │
         └─── [--mode import] ──▶ BISLPM-65495MH (JP MH1, for MHG Data Transfer)
                • ASCII -> Shift-JIS (name & shoutouts)
+               • Hunter Rank: preserves MH1 HR, HRP (`0x10274`), and online HR bit `0x10` for MHG's Data Transfer menu
                • Equipment: omits MH1W-only gear (Dual Blades, Chrome Heart) to pass MHG's validator,
                  prioritizes equipped gear if >64 slots
                • Items: strips NA-only >= 0x011A; MHG Data Transfer handles remap & Zenny

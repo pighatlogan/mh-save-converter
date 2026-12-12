@@ -518,6 +518,10 @@ static void PrintConversionReport(ConversionReport report, SaveVariant targetVar
     Console.WriteLine($"Converted {report.SourceVariant} -> {targetVariant} ({outputPath})");
     Console.WriteLine($"  Character:   '{report.SourceCharacterName}' -> '{report.TargetCharacterName}'{(report.CharacterNameTruncated ? " (truncated)" : "")}");
     Console.WriteLine($"  Zenny:       {report.Zenny}");
+    if (report.SourceHunterRank > 0 || report.TargetHunterRank > 0 || report.SourceHunterRankPoints > 0 || report.TargetHunterRankPoints > 0)
+    {
+        Console.WriteLine($"  Hunter Rank: HR {report.SourceHunterRank} ({report.SourceHunterRankPoints:N0} HRP) -> HR {report.TargetHunterRank} ({report.TargetHunterRankPoints:N0} HRP)");
+    }
     Console.WriteLine($"  Equipment:   {report.EquipmentEntriesWritten}/{report.EquipmentEntriesRead} written ({report.EquipmentEntriesFiltered} filtered)");
     Console.WriteLine($"  Item Box:    {report.ItemBoxEntriesWritten}/{report.ItemBoxEntriesRead} written ({report.ItemBoxEntriesFiltered} filtered)");
     Console.WriteLine($"  Shoutouts:   {report.ShoutoutsConverted} converted");

@@ -554,7 +554,7 @@
                                            VerticalAlignment="Center" />
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,2,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="Playable MHG save • keeps Dual Blades &amp; G-Blade"
+                                <TextBlock Text="Playable MHG save • keeps Dual Blades"
                                            Style="{StaticResource MutedTextStyle}"
                                            VerticalAlignment="Center" />
                                 <Image Source="pack://application:,,,/Assets/dual_blades.png"

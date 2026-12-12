@@ -178,6 +178,20 @@ internal static class ItemMapper
         List<UnmappedEntry> unmapped,
         List<string> warnings)
     {
+        if (entry.Id == Mh1ToMhgConverter.NaChromeVoucherItemId)
+        {
+            unmapped.Add(new UnmappedEntry(
+                containerName,
+                slot,
+                entry.Id,
+                null,
+                entry.Quantity,
+                $"MH1W-only Chrome Voucher (0x{Mh1ToMhgConverter.NaChromeVoucherItemId:X4}) removed during conversion"));
+            warnings.Add(
+                $"Removed MH1W-only Chrome Voucher from {containerName} slot {slot}: id=0x{entry.Id:X4} ({entry.Id}), qty={entry.Quantity}.");
+            return false;
+        }
+
         bool blocked = (options.AdditionalBlockedItemIds is not null && options.AdditionalBlockedItemIds.Contains(entry.Id))
                        || entry.Id >= Mh1ToMhgConverter.MinSuspectedNaPromotionalItemId;
         if (!blocked)

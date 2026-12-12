@@ -533,13 +533,13 @@ RunTest("Import path preserves donor 0x105D3 flag and avoids writing blocked equ
         $"Expected reindexed equipped box slot 0, got {outPlain[Mh1ToMhgConverter.Mh1JpEquippedBoxIndicesOffset]}.");
 });
 
-RunTest("MH1W-only items convert to JP counterparts in MHG and omit unsupported entries", () =>
+RunTest("MH1W-only Dual Blades survive in MHG while GMR Chrome Heart and Chrome Voucher are removed", () =>
 {
     byte[] naPlain = new byte[SaveCipher.GetTotalBodyBytes(SaveVariant.Mh1Na)];
     "MH1WHunt"u8.CopyTo(naPlain.AsSpan(Mh1ToMhgConverter.CharacterNameOffset));
     naPlain[Mh1ToMhgConverter.NameTerminatorMarkerOffset] = Mh1ToMhgConverter.ExpectedNameTerminatorMarker;
 
-    // Slot 0: GMR Chrome Heart (0x0103, equipped) -> MHG G-Blade (0x0103)
+    // Slot 0: GMR The Chrome Heart (0x0103, equipped) -> removed; fallback equips Dual Blades (0x00EA)
     // Slot 1: Dual Blades Twin Dagger (0x00EA) -> MHG Twin Dagger (0x00EA)
     // Slot 2: Core Iron Sword (0x0001)
     // Slot 3: Unmapped melee ID beyond MH1W/MHG parity (0x0104) -> not converted
@@ -558,7 +558,8 @@ RunTest("MH1W-only items convert to JP counterparts in MHG and omit unsupported 
     new ItemEntry(0x0008, 3).Write(naPlain.AsSpan(Mh1ToMhgConverter.Mh1NaItemBoxOffset)); // Rarity 5 -> kept as 0x001C (max 1), 2 refunded (6908z)
     new ItemEntry(0x0006, 5).Write(naPlain.AsSpan(Mh1ToMhgConverter.Mh1NaItemBoxOffset + 4)); // Rarity 2 -> converted to 1250z
     new ItemEntry(0x011A, 3).Write(naPlain.AsSpan(Mh1ToMhgConverter.Mh1NaItemBoxOffset + 8));
-    new ItemEntry(0x011D, 2).Write(naPlain.AsSpan(Mh1ToMhgConverter.Mh1NaItemPouchOffset));
+    new ItemEntry(Mh1ToMhgConverter.NaChromeVoucherItemId, 5).Write(naPlain.AsSpan(Mh1ToMhgConverter.Mh1NaItemBoxOffset + 12)); // Chrome Voucher in box
+    new ItemEntry(Mh1ToMhgConverter.NaChromeVoucherItemId, 2).Write(naPlain.AsSpan(Mh1ToMhgConverter.Mh1NaItemPouchOffset)); // Chrome Voucher in pouch
 
     byte[] mhgDonor = new byte[SaveCipher.GetTotalBodyBytes(SaveVariant.Mhg)];
     var (mhgOut, mhgReport) = Mh1ToMhgConverter.ConvertPlaintext(
@@ -567,27 +568,48 @@ RunTest("MH1W-only items convert to JP counterparts in MHG and omit unsupported 
         mhgDonor,
         new Mh1ToMhgConversionOptions(TargetVariant: SaveVariant.Mhg));
 
-    Assert(mhgReport.EquipmentEntriesWritten == 3 && mhgReport.EquipmentEntriesFiltered == 1,
-        $"Expected 3 converted equipment entries and 1 filtered for MHG, got {mhgReport.EquipmentEntriesWritten}/{mhgReport.EquipmentEntriesFiltered}.");
-    Assert(EquipmentEntry.Read(mhgOut.AsSpan(Mh1ToMhgConverter.EquipmentBoxOffset, 6)).Id == 0x0103,
-        "Expected GMR Chrome Heart mapped to MHG G-Blade (0x0103).");
-    Assert(EquipmentEntry.Read(mhgOut.AsSpan(Mh1ToMhgConverter.EquipmentBoxOffset + 6, 6)).Id == 0x00EA,
-        "Expected Dual Blades (0x00EA) preserved in MHG.");
-    Assert(EquipmentEntry.Read(mhgOut.AsSpan(Mh1ToMhgConverter.MhgEquippedWeaponOffset, 6)).Id == 0x0103,
-        "Expected equipped MHG G-Blade (0x0103).");
-    Assert(mhgReport.Warnings.Any(w => w.Contains("G-Blade", StringComparison.Ordinal)),
-        "Expected conversion warning noting GMR Chrome Heart -> G-Blade.");
-    Assert(mhgReport.ItemBoxEntriesWritten == 1 && mhgReport.ItemBoxEntriesFiltered == 2,
-        $"Expected 1 kept Rarity 5 item and 2 filtered/converted items, got {mhgReport.ItemBoxEntriesWritten}/{mhgReport.ItemBoxEntriesFiltered}.");
+    Assert(mhgReport.EquipmentEntriesWritten == 2 && mhgReport.EquipmentEntriesFiltered == 2,
+        $"Expected 2 kept equipment entries and 2 filtered for MHG, got {mhgReport.EquipmentEntriesWritten}/{mhgReport.EquipmentEntriesFiltered}.");
+    Assert(EquipmentEntry.Read(mhgOut.AsSpan(Mh1ToMhgConverter.EquipmentBoxOffset, 6)).Id == 0x00EA,
+        "Expected Dual Blades (0x00EA) compacted to slot 0 in MHG.");
+    Assert(EquipmentEntry.Read(mhgOut.AsSpan(Mh1ToMhgConverter.EquipmentBoxOffset + 6, 6)).Id == 0x0001,
+        "Expected Iron Sword (0x0001) compacted to slot 1 in MHG.");
+    Assert(EquipmentEntry.Read(mhgOut.AsSpan(Mh1ToMhgConverter.MhgEquippedWeaponOffset, 6)).Id == 0x00EA,
+        "Expected equipped weapon fallback to Dual Blades (0x00EA) when GMR The Chrome Heart is removed.");
+    Assert(BinaryPrimitives.ReadUInt16LittleEndian(mhgOut.AsSpan(Mh1ToMhgConverter.MhgEquippedBoxIndicesOffset, 2)) == 0,
+        "Expected equipped weapon box index to point to reindexed slot 0.");
+    Assert(mhgReport.Warnings.Any(w => w.Contains("GMR The Chrome Heart", StringComparison.Ordinal)),
+        "Expected conversion warning noting GMR The Chrome Heart removal.");
+    Assert(mhgReport.Warnings.Any(w => w.Contains("Chrome Voucher", StringComparison.Ordinal)),
+        "Expected conversion warning noting Chrome Voucher removal.");
+    Assert(!mhgReport.Warnings.Any(w => w.Contains("G-Blade", StringComparison.Ordinal)),
+        "Did not expect GMR Chrome Heart to map to G-Blade.");
+    Assert(mhgReport.ItemBoxEntriesWritten == 1 && mhgReport.ItemBoxEntriesFiltered == 3,
+        $"Expected 1 kept Rarity 5 item and 3 filtered/converted items, got {mhgReport.ItemBoxEntriesWritten}/{mhgReport.ItemBoxEntriesFiltered}.");
     Assert(mhgReport.Zenny == 6908 + 1250,
-        $"Expected Zenny 8158 from max-stack overflow + Rarity 2 refund, got {mhgReport.Zenny}.");
+        $"Expected Zenny 8158 from max-stack overflow + Rarity 2 refund (and 0z for Chrome Voucher), got {mhgReport.Zenny}.");
     Assert(ItemEntry.Read(mhgOut.AsSpan(Mh1ToMhgConverter.DefaultMhgItemBoxOffset, 4)) == new ItemEntry(0x001C, 1),
         "Expected remapped MHG item 0x001C capped to max stack 1.");
     Assert(ItemEntry.Read(mhgOut.AsSpan(Mh1ToMhgConverter.MhgItemPouchOffset, 4)).IsEmpty,
-        "Expected unmapped pouch item 0x011D filtered.");
+        "Expected Chrome Voucher (0x011D) removed from MHG pouch.");
+
+    // Even when FilterNaPromotionalEntries is disabled, GMR The Chrome Heart and Chrome Voucher are still removed.
+    var (unfilteredOut, unfilteredReport) = Mh1ToMhgConverter.ConvertPlaintext(
+        naPlain,
+        SaveVariant.Mh1Na,
+        mhgDonor,
+        new Mh1ToMhgConversionOptions(FilterNaPromotionalEntries: false, TargetVariant: SaveVariant.Mhg));
+    Assert(unfilteredReport.EquipmentEntriesWritten == 3 && unfilteredReport.EquipmentEntriesFiltered == 1,
+        $"Expected GMR The Chrome Heart removed even with FilterNaPromotionalEntries=false, got {unfilteredReport.EquipmentEntriesWritten}/{unfilteredReport.EquipmentEntriesFiltered}.");
+    Assert(EquipmentEntry.Read(unfilteredOut.AsSpan(Mh1ToMhgConverter.EquipmentBoxOffset, 6)).Id == 0x00EA,
+        "Expected Dual Blades (0x00EA) at slot 0 when GMR Chrome Heart is removed with FilterNaPromotionalEntries=false.");
+    Assert(unfilteredReport.ItemBoxEntriesWritten == 1 && unfilteredReport.ItemBoxEntriesFiltered == 3,
+        $"Expected Chrome Voucher removed from box even with FilterNaPromotionalEntries=false, got {unfilteredReport.ItemBoxEntriesWritten}/{unfilteredReport.ItemBoxEntriesFiltered}.");
+    Assert(ItemEntry.Read(unfilteredOut.AsSpan(Mh1ToMhgConverter.MhgItemPouchOffset, 4)).IsEmpty,
+        "Expected Chrome Voucher (0x011D) removed from pouch even with FilterNaPromotionalEntries=false.");
 
     // Now convert the same save for JP MH1 import without manual AdditionalBlockedEquipment:
-    // GMR Chrome Heart (0x0103), Dual Blades (0x00EA), and 0x0104 all lack JP MH1 counterparts -> omit all 3 and fall back to Iron Sword (0x0001).
+    // GMR The Chrome Heart (0x0103), Dual Blades (0x00EA), and 0x0104 all lack JP MH1 counterparts -> omit all 3 and fall back to Iron Sword (0x0001).
     byte[] jp1Donor = new byte[SaveCipher.GetTotalBodyBytes(SaveVariant.Mh1)];
     var (jp1Out, jp1Report) = Mh1ToMhgConverter.ConvertPlaintext(
         naPlain,
@@ -600,7 +622,136 @@ RunTest("MH1W-only items convert to JP counterparts in MHG and omit unsupported 
     Assert(EquipmentEntry.Read(jp1Out.AsSpan(Mh1ToMhgConverter.EquipmentBoxOffset, 6)).Id == 0x0001,
         "Expected core Iron Sword (0x0001) retained for JP MH1.");
     Assert(EquipmentEntry.Read(jp1Out.AsSpan(Mh1ToMhgConverter.Mh1JpEquippedWeaponOffset, 6)).Id == 0x0001,
-        "Expected equipped weapon fallback to Iron Sword (0x0001) when GMR Chrome Heart has no JP MH1 counterpart.");
+        "Expected equipped weapon fallback to Iron Sword (0x0001) when GMR The Chrome Heart is removed.");
+    Assert(jp1Report.ItemBoxEntriesWritten == 2 && jp1Report.ItemBoxEntriesFiltered == 2,
+        $"Expected 2 JP MH1 box items kept and 2 filtered (0x011A + Chrome Voucher), got {jp1Report.ItemBoxEntriesWritten}/{jp1Report.ItemBoxEntriesFiltered}.");
+    Assert(ItemEntry.Read(jp1Out.AsSpan(Mh1ToMhgConverter.Mh1JpItemPouchOffset, 4)).IsEmpty,
+        "Expected Chrome Voucher (0x011D) removed from JP MH1 pouch.");
+});
+
+RunTest("Hunter Rank and HRP carry over per official MHG Data Transfer rules across Direct and Import modes", () =>
+{
+    byte[] MakeNaSave(byte hr, uint hrp, bool onlineFlag)
+    {
+        byte[] plain = new byte[SaveCipher.GetTotalBodyBytes(SaveVariant.Mh1Na)];
+        "Ridley327"u8.CopyTo(plain.AsSpan(Mh1ToMhgConverter.CharacterNameOffset));
+        plain[Mh1ToMhgConverter.NameTerminatorMarkerOffset] = Mh1ToMhgConverter.ExpectedNameTerminatorMarker;
+        plain[Mh1ToMhgConverter.Mh1NaHunterRankOffset] = hr;
+        BinaryPrimitives.WriteUInt32LittleEndian(plain.AsSpan(Mh1ToMhgConverter.HunterRankPointsOffset, 4), hrp);
+        if (onlineFlag)
+        {
+            plain[Mh1ToMhgConverter.PlaytimeOffset] = Mh1ToMhgConverter.OnlineHunterRankFlagMask;
+        }
+
+        plain[Mh1ToMhgConverter.QuestFlagsOffset + 8] = 0xB0;
+        return plain;
+    }
+
+    byte[] mhgDonor = new byte[SaveCipher.GetTotalBodyBytes(SaveVariant.Mhg)];
+    mhgDonor[Mh1ToMhgConverter.MhgHunterRankOffset] = 0x01;
+    mhgDonor[Mh1ToMhgConverter.PlaytimeOffset] = 0x04;
+    mhgDonor[Mh1ToMhgConverter.MhgPlaytimeFlagOffset] = 0x40;
+
+    byte[] jp1Donor = new byte[SaveCipher.GetTotalBodyBytes(SaveVariant.Mh1)];
+    jp1Donor[Mh1ToMhgConverter.Mh1JpHunterRankOffset] = 0x01;
+    jp1Donor[Mh1ToMhgConverter.PlaytimeOffset] = 0x04;
+
+    // 1. NA MH1 -> MHG Direct with HR 15 / 55,174 HRP (Ridley327 case): capped to HR 13 / 26,800 HRP.
+    var (mhg15Out, mhg15Report) = Mh1ToMhgConverter.ConvertPlaintext(
+        MakeNaSave(15, 55_174, onlineFlag: true),
+        SaveVariant.Mh1Na,
+        mhgDonor,
+        new Mh1ToMhgConversionOptions(TargetVariant: SaveVariant.Mhg));
+    Assert(mhg15Out[Mh1ToMhgConverter.MhgHunterRankOffset] == 13,
+        $"Expected MHG HR capped at 13, got {mhg15Out[Mh1ToMhgConverter.MhgHunterRankOffset]}.");
+    Assert(BinaryPrimitives.ReadUInt32LittleEndian(mhg15Out.AsSpan(Mh1ToMhgConverter.HunterRankPointsOffset, 4)) == 26_800,
+        "Expected MHG HR 13 base HRP 26,800 at 0x10274.");
+    Assert((mhg15Out[Mh1ToMhgConverter.PlaytimeOffset] & Mh1ToMhgConverter.OnlineHunterRankFlagMask) != 0,
+        "Expected online/HR display bit 0x10 set at 0x1027C.");
+    Assert(mhg15Out[Mh1ToMhgConverter.MhgPlaytimeFlagOffset] == 0x40,
+        "Expected MHG 0x1027F flag 0x40 preserved.");
+    Assert(mhg15Report.SourceHunterRank == 15 && mhg15Report.TargetHunterRank == 13 &&
+           mhg15Report.SourceHunterRankPoints == 55_174 && mhg15Report.TargetHunterRankPoints == 26_800,
+        "Expected ConversionReport HR/HRP fields to reflect HR 15 (55,174) -> HR 13 (26,800).");
+    Assert(mhg15Report.Warnings.Any(w => w.Contains("caps imported Hunter Rank at HR 13", StringComparison.Ordinal)),
+        "Expected warning noting HR 13 cap.");
+
+    // 2. NA MH1 -> MHG Direct with HR 8 / 10,500 HRP: keeps HR 8 and sets MHG HR 8 base HRP (8,800).
+    var (mhg8Out, mhg8Report) = Mh1ToMhgConverter.ConvertPlaintext(
+        MakeNaSave(8, 10_500, onlineFlag: true),
+        SaveVariant.Mh1Na,
+        mhgDonor,
+        new Mh1ToMhgConversionOptions(TargetVariant: SaveVariant.Mhg));
+    Assert(mhg8Out[Mh1ToMhgConverter.MhgHunterRankOffset] == 8,
+        $"Expected MHG HR 8, got {mhg8Out[Mh1ToMhgConverter.MhgHunterRankOffset]}.");
+    Assert(BinaryPrimitives.ReadUInt32LittleEndian(mhg8Out.AsSpan(Mh1ToMhgConverter.HunterRankPointsOffset, 4)) == 8_800,
+        "Expected MHG HR 8 base HRP 8,800.");
+    Assert((mhg8Out[Mh1ToMhgConverter.PlaytimeOffset] & Mh1ToMhgConverter.OnlineHunterRankFlagMask) != 0,
+        "Expected online/HR display bit 0x10 set for HR 8.");
+    Assert(mhg8Report.TargetHunterRank == 8 && mhg8Report.TargetHunterRankPoints == 8_800,
+        "Expected report HR 8 / 8,800 HRP.");
+
+    // 3. NA MH1 -> MHG Direct with HR 1 / 200 HRP & online bit 0x10: HR 1, 0 HRP, bit 0x10 set.
+    var (mhg1Out, _) = Mh1ToMhgConverter.ConvertPlaintext(
+        MakeNaSave(1, 200, onlineFlag: true),
+        SaveVariant.Mh1Na,
+        mhgDonor,
+        new Mh1ToMhgConversionOptions(TargetVariant: SaveVariant.Mhg));
+    Assert(mhg1Out[Mh1ToMhgConverter.MhgHunterRankOffset] == 1,
+        $"Expected MHG HR 1, got {mhg1Out[Mh1ToMhgConverter.MhgHunterRankOffset]}.");
+    Assert(BinaryPrimitives.ReadUInt32LittleEndian(mhg1Out.AsSpan(Mh1ToMhgConverter.HunterRankPointsOffset, 4)) == 0,
+        "Expected MHG HR 1 base HRP 0.");
+    Assert((mhg1Out[Mh1ToMhgConverter.PlaytimeOffset] & Mh1ToMhgConverter.OnlineHunterRankFlagMask) != 0,
+        "Expected online/HR display bit 0x10 preserved for HR 1.");
+
+    // 4. JP MH1 -> MHG Direct (sanitizeNaFlags == false) with HR 15 / 55,174 HRP: capped to HR 13 / 26,800 HRP.
+    byte[] jpSource = new byte[SaveCipher.GetTotalBodyBytes(SaveVariant.Mh1)];
+    "JPTest"u8.CopyTo(jpSource.AsSpan(Mh1ToMhgConverter.CharacterNameOffset));
+    jpSource[Mh1ToMhgConverter.NameTerminatorMarkerOffset] = Mh1ToMhgConverter.ExpectedNameTerminatorMarker;
+    jpSource[Mh1ToMhgConverter.Mh1JpHunterRankOffset] = 15;
+    BinaryPrimitives.WriteUInt32LittleEndian(jpSource.AsSpan(Mh1ToMhgConverter.HunterRankPointsOffset, 4), 55_174);
+    jpSource[Mh1ToMhgConverter.PlaytimeOffset] = Mh1ToMhgConverter.OnlineHunterRankFlagMask;
+    var (jpToMhgOut, _) = Mh1ToMhgConverter.ConvertPlaintext(
+        jpSource,
+        SaveVariant.Mh1,
+        mhgDonor,
+        new Mh1ToMhgConversionOptions(TargetVariant: SaveVariant.Mhg));
+    Assert(jpToMhgOut[Mh1ToMhgConverter.MhgHunterRankOffset] == 13 &&
+           BinaryPrimitives.ReadUInt32LittleEndian(jpToMhgOut.AsSpan(Mh1ToMhgConverter.HunterRankPointsOffset, 4)) == 26_800,
+        "Expected JP MH1 -> MHG Direct to cap HR 15 -> HR 13 and set 26,800 HRP.");
+
+    // 5. NA MH1 -> JP MH1 Import with HR 15 / 55,174 HRP: preserves HR 15 & 55,174 HRP while sanitizing quest flags.
+    var (importOut, importReport) = Mh1ToMhgConverter.ConvertPlaintext(
+        MakeNaSave(15, 55_174, onlineFlag: true),
+        SaveVariant.Mh1Na,
+        jp1Donor,
+        new Mh1ToMhgConversionOptions(TargetVariant: SaveVariant.Mh1));
+    Assert(importOut[Mh1ToMhgConverter.Mh1JpHunterRankOffset] == 15,
+        $"Expected JP MH1 import HR 15 at 0x105D3, got {importOut[Mh1ToMhgConverter.Mh1JpHunterRankOffset]}.");
+    Assert(BinaryPrimitives.ReadUInt32LittleEndian(importOut.AsSpan(Mh1ToMhgConverter.HunterRankPointsOffset, 4)) == 55_174,
+        "Expected JP MH1 import HRP 55,174 preserved at 0x10274.");
+    Assert((importOut[Mh1ToMhgConverter.PlaytimeOffset] & Mh1ToMhgConverter.OnlineHunterRankFlagMask) != 0,
+        "Expected online/HR display bit 0x10 set in JP MH1 import.");
+    Assert(importOut[Mh1ToMhgConverter.QuestFlagsOffset + 8] == 0x00,
+        "Expected unrelated NA quest flags to remain sanitized in JP MH1 import.");
+    Assert(importReport.SourceHunterRank == 15 && importReport.TargetHunterRank == 15 &&
+           importReport.SourceHunterRankPoints == 55_174 && importReport.TargetHunterRankPoints == 55_174,
+        "Expected Import report HR/HRP fields to show HR 15 (55,174) preserved.");
+
+    // 6. Offline source save (HR 0, HRP 0, bit 0x10 clear) preserves donor HR byte (0x01) and keeps HRP/bit clear.
+    var (offlineOut, offlineReport) = Mh1ToMhgConverter.ConvertPlaintext(
+        MakeNaSave(0, 0, onlineFlag: false),
+        SaveVariant.Mh1Na,
+        mhgDonor,
+        new Mh1ToMhgConversionOptions(TargetVariant: SaveVariant.Mhg));
+    Assert(offlineOut[Mh1ToMhgConverter.MhgHunterRankOffset] == 0x01,
+        $"Expected offline save to preserve donor HR byte 0x01, got 0x{offlineOut[Mh1ToMhgConverter.MhgHunterRankOffset]:X2}.");
+    Assert(BinaryPrimitives.ReadUInt32LittleEndian(offlineOut.AsSpan(Mh1ToMhgConverter.HunterRankPointsOffset, 4)) == 0,
+        "Expected offline save HRP 0.");
+    Assert((offlineOut[Mh1ToMhgConverter.PlaytimeOffset] & Mh1ToMhgConverter.OnlineHunterRankFlagMask) == 0,
+        "Expected offline save bit 0x10 to stay clear.");
+    Assert(offlineReport.SourceHunterRank == 0 && offlineReport.TargetHunterRank == 0,
+        "Expected offline report HR fields to be 0.");
 });
 
 Console.WriteLine($"All {passed} tests passed.");

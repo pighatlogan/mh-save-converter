@@ -21,7 +21,8 @@ internal sealed record MhSaveLayout(
     int EquippedArmorIdsOffset,
     int EquippedBoxIndicesOffset,
     bool EquippedBoxIndicesAreUInt16,
-    int ShoutoutsOffset)
+    int ShoutoutsOffset,
+    int HunterRankOffset)
 {
     public static MhSaveLayout ResolveSource(SaveVariant sourceVariant, Encoding shiftJisEncoding) => sourceVariant switch
     {
@@ -40,7 +41,8 @@ internal sealed record MhSaveLayout(
             EquippedArmorIdsOffset: Mh1ToMhgConverter.Mh1NaEquippedArmorIdsOffset,
             EquippedBoxIndicesOffset: Mh1ToMhgConverter.Mh1NaEquippedBoxIndicesOffset,
             EquippedBoxIndicesAreUInt16: false,
-            ShoutoutsOffset: Mh1ToMhgConverter.Mh1NaShoutoutsOffset),
+            ShoutoutsOffset: Mh1ToMhgConverter.Mh1NaShoutoutsOffset,
+            HunterRankOffset: Mh1ToMhgConverter.Mh1NaHunterRankOffset),
         SaveVariant.Mh1 => ResolveJpMh1(shiftJisEncoding),
         _ => throw new ArgumentOutOfRangeException(
             nameof(sourceVariant),
@@ -65,7 +67,8 @@ internal sealed record MhSaveLayout(
             EquippedArmorIdsOffset: Mh1ToMhgConverter.MhgEquippedArmorIdsOffset,
             EquippedBoxIndicesOffset: Mh1ToMhgConverter.MhgEquippedBoxIndicesOffset,
             EquippedBoxIndicesAreUInt16: true,
-            ShoutoutsOffset: Mh1ToMhgConverter.MhgShoutoutsOffset),
+            ShoutoutsOffset: Mh1ToMhgConverter.MhgShoutoutsOffset,
+            HunterRankOffset: Mh1ToMhgConverter.MhgHunterRankOffset),
         SaveVariant.Mh1 => ResolveJpMh1(shiftJisEncoding),
         _ => throw new ArgumentOutOfRangeException(
             nameof(options),
@@ -88,5 +91,6 @@ internal sealed record MhSaveLayout(
         EquippedArmorIdsOffset: Mh1ToMhgConverter.Mh1JpEquippedArmorIdsOffset,
         EquippedBoxIndicesOffset: Mh1ToMhgConverter.Mh1JpEquippedBoxIndicesOffset,
         EquippedBoxIndicesAreUInt16: false,
-        ShoutoutsOffset: Mh1ToMhgConverter.Mh1JpShoutoutsOffset);
+        ShoutoutsOffset: Mh1ToMhgConverter.Mh1JpShoutoutsOffset,
+        HunterRankOffset: Mh1ToMhgConverter.Mh1JpHunterRankOffset);
 }

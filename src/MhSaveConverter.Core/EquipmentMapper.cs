@@ -263,29 +263,26 @@ internal static class EquipmentMapper
             return false;
         }
 
+        if (entry.Type == 0x06 && entry.Id == Mh1ToMhgConverter.NaGmrChromeHeartWeaponId)
+        {
+            unmappedReason = "MH1W-only GMR The Chrome Heart (0x0103) removed during conversion";
+            return false;
+        }
+
         if (targetVariant == SaveVariant.Mh1)
         {
             if (options.FilterNaPromotionalEntries && !IsSupportedMh1JpEquipment(entry))
             {
-                unmappedReason = entry.Type == 0x06 && entry.Id == Mh1ToMhgConverter.NaGmrChromeHeartWeaponId
-                    ? "MH1W-only GMR Chrome Heart (0x0103) has no JP MH1 counterpart"
-                    : entry.Type == 0x06 && entry.Id is >= Mh1ToMhgConverter.MinNaDualBladesWeaponId and <= Mh1ToMhgConverter.MaxNaDualBladesWeaponId
-                        ? "MH1W-only Dual Blades weapon has no JP MH1 counterpart"
-                        : "MH1W equipment ID has no JP MH1 counterpart";
+                unmappedReason = entry.Type == 0x06 && entry.Id is >= Mh1ToMhgConverter.MinNaDualBladesWeaponId and <= Mh1ToMhgConverter.MaxNaDualBladesWeaponId
+                    ? "MH1W-only Dual Blades weapon has no JP MH1 counterpart"
+                    : "MH1W equipment ID has no JP MH1 counterpart";
                 return false;
             }
 
             return true;
         }
 
-        // In MHG, 0x0103 is G-Blade (Great Sword) and 0x00EA..0x0102 are Dual Blades.
-        if (entry.Type == 0x06 && entry.Id == Mh1ToMhgConverter.NaGmrChromeHeartWeaponId)
-        {
-            mapped = entry with { Id = Mh1ToMhgConverter.MhgGBladeWeaponId };
-            note = $"Converted MH1W-only equipment slot {slot}: GMR Chrome Heart (type=0x06, id=0x{Mh1ToMhgConverter.NaGmrChromeHeartWeaponId:X4}) -> MHG G-Blade (id=0x{Mh1ToMhgConverter.MhgGBladeWeaponId:X4}).";
-            return true;
-        }
-
+        // In MHG, 0x00EA..0x0102 are Dual Blades.
         if (entry.Type == 0x06 && entry.Id is >= Mh1ToMhgConverter.MinNaDualBladesWeaponId and <= Mh1ToMhgConverter.MaxNaDualBladesWeaponId)
         {
             return true;

@@ -113,7 +113,11 @@ public sealed record ConversionReport(
     int ItemBoxEntriesFiltered,
     int ShoutoutsConverted,
     IReadOnlyList<UnmappedEntry> UnmappedEntries,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    byte SourceHunterRank = 0,
+    byte TargetHunterRank = 0,
+    uint SourceHunterRankPoints = 0,
+    uint TargetHunterRankPoints = 0);
 
 /// <summary>
 /// High-level conversion paths supported by the converter.

@@ -13,6 +13,16 @@ public static class MhgTransferTable
     public const uint MaxZenny = 9_999_999;
     public const ushort SpecialMushroomItemId = 139;
     public const ushort GoldenfishItemId = 178;
+    public const byte MaxImportedHunterRank = 13;
+
+    /// <summary>
+    /// Official MHG Hunter Rank base HRP thresholds extracted from SLPM-65869 sub_main.bin (0x004FEC1C).
+    /// MHG Data Transfer caps imported MH1 Hunter Rank at HR 13 (26,800 HRP).
+    /// </summary>
+    private static readonly uint[] s_mhgImportedHunterRankHrp =
+    [
+        0, 0, 400, 800, 1_600, 2_800, 4_400, 6_400, 8_800, 11_600, 14_800, 18_400, 22_400, 26_800
+    ];
 
     private static readonly short[] s_mh1ToMhgItemIdMap =
     [
@@ -586,4 +596,19 @@ public static class MhgTransferTable
 
     public static bool IsItemConvertedToZenny(ushort mhgItemId, MhgItemInfo info)
         => info.Rarity <= 3 || mhgItemId is SpecialMushroomItemId or GoldenfishItemId;
+
+    /// <summary>
+    /// Computes the target MHG Hunter Rank and base HRP for an imported MH1 Hunter Rank,
+    /// matching MHG Data Transfer (SLPM-65869 0x0022A638..0x0022A684).
+    /// </summary>
+    public static (byte HunterRank, uint HunterRankPoints) ComputeImportedHunterRank(byte sourceHunterRank)
+    {
+        if (sourceHunterRank == 0)
+        {
+            return (0, 0);
+        }
+
+        byte clamped = Math.Min(sourceHunterRank, MaxImportedHunterRank);
+        return (clamped, s_mhgImportedHunterRankHrp[clamped]);
+    }
 }
