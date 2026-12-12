@@ -4,6 +4,8 @@ Desktop app, CLI, and .NET 9 library to convert **North American *Monster Hunter
 
 For a detailed breakdown of the solution layout and internal modules, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
+![MH Save Converter Desktop App](docs/app-screenshot.png)
+
 ## Current Features
 
 ### Two Conversion Modes
